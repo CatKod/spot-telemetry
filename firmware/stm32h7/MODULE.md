@@ -7,5 +7,5 @@
   1. Đọc 10 kênh hồng ngoại (2 bộ cảm biến dò line 5 IR) + debounce chống nhiễu.
   2. Đọc cảm biến siêu âm trước thanh chắn, gửi `gate_trigger` qua UART cho `ESP32-S3`.
   3. Đọc module RFID, gửi `rfid` qua UART.
-  4. Điều khiển Servo đóng/mở thanh chắn (kèm chống kẹp bằng siêu âm) & Relay đèn trợ sáng (nếu dùng).
+  4. Điều khiển Servo đóng/mở thanh chắn (kèm chống kẹp bằng siêu âm).
   5. Hiển thị trạng thái 10 ô / thông báo cổng lên màn hình **3.5" TFT**.

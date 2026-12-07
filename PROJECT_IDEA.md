@@ -13,7 +13,6 @@ flowchart LR
         US["Cảm biến siêu âm<br/>(Phát hiện xe trước cổng)"]
         RFID["Module RFID<br/>(Quẹt thẻ)"]
         SERVO["Servo<br/>(Thanh chắn Barrier)"]
-        RELAY["Relay (Tùy chọn)<br/>(Đèn trợ sáng CAM / Còi)"]
         TFT["Màn hình 3.5 inch TFT<br/>(Hiển thị cổng và bãi)"]
 
         H7["STM32H7 (Không Wi-Fi)<br/>Thu thập I/O & Điều khiển"]
@@ -25,7 +24,6 @@ flowchart LR
         US --> H7
         RFID --> H7
         H7 --> SERVO
-        H7 --> RELAY
         H7 --> TFT
 
         H7 <-->|UART| S3
@@ -89,7 +87,7 @@ Hệ thống sử dụng **4 MCU**, giao tiếp nội bộ với nhau qua **UART
 
 | MCU | Kết nối | Vai trò chính |
 | :--- | :--- | :--- |
-| **STM32H7** *(không Wi-Fi)* | Đọc 10 IR, siêu âm, RFID; điều khiển Servo, Relay, màn hình **3.5" TFT**; UART ↔ `ESP32-S3` | **Bộ điều phối I/O thời gian thực:** Gom toàn bộ cảm biến, xử lý chống nhiễu (debounce), điều khiển đóng/mở thanh chắn, hiển thị trạng thái bãi xe ra màn 3.5" TFT. |
+| **STM32H7** *(không Wi-Fi)* | Đọc 10 IR, siêu âm, RFID; điều khiển Servo, màn hình **3.5" TFT**; UART ↔ `ESP32-S3` | **Bộ điều phối I/O thời gian thực:** Gom toàn bộ cảm biến, xử lý chống nhiễu (debounce), điều khiển đóng/mở thanh chắn, hiển thị trạng thái bãi xe ra màn 3.5" TFT. |
 | **ESP32-CAM** | Camera; UART → `ESP32-S3` (hoặc STM32H7) | **Edge AI Biển số:** Ngủ/chờ cho đến khi có trigger có xe đến -> chụp ảnh -> OCR biển số -> gửi chuỗi biển số qua UART cho `ESP32-S3`. |
 | **ESP32-S3** | Wi-Fi; UART ↔ `STM32H7`, `ESP32-CAM`, `ESP32-P4` | **MQTT Gateway Trung Tâm:** Gom dữ liệu từ các MCU qua UART, đóng gói JSON đẩy lên MQTT Server riêng; đồng thời nhận lệnh từ Server (mở cổng từ xa, đồng bộ cấu hình) truyền xuống STM32H7 và cấp dữ liệu thực tế cho ESP32-P4. |
 | **ESP32-P4 + Màn hình 2.7" MIPI** | Màn hình MIPI; UART ↔ `ESP32-S3` | **Embedded Chatbot (Offline):** Chạy mô hình ngôn ngữ siêu nhỏ tại chỗ, hiển thị giao diện hỏi đáp trên màn hình 2.7" MIPI. |
@@ -102,7 +100,7 @@ Với mô hình đồ án có cả **RFID** và **ESP32-CAM**, phương án tố
 
 ### 3.1. Luồng xe VÀO
 
-1. **Siêu âm** phát hiện có xe đến trước thanh chắn -> kích hoạt **ESP32-CAM** (và bật đèn trợ sáng qua Relay nếu có) để chụp & nhận diện biển số (`plate_in`).
+1. **Siêu âm** phát hiện có xe đến trước thanh chắn -> kích hoạt **ESP32-CAM** để chụp & nhận diện biển số (`plate_in`).
 2. Người dùng quẹt thẻ **RFID** (`rfid_uid`).
 3. **Kiểm tra điều kiện:**
    * Bãi còn chỗ trống (< 10/10) và thẻ hợp lệ -> **STM32H7 mở Servo**.

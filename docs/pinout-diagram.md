@@ -5,7 +5,7 @@ Tài liệu này đề xuất sơ đồ đấu nối và phân chân cho **4 MCU
 > **Lưu ý trước khi cắm dây:**
 >
 > 1. **Chung Mass (Common GND):** Bắt buộc nối chung `GND` giữa cả 4 MCU, tất cả cảm biến, màn hình và bộ nguồn 5V ngoài.
-> 2. **Tách nguồn Servo & ESP32-CAM:** Dùng nguồn **5V ngoài (tối thiểu 5V–2A/3A)** cấp cho Servo thanh chắn, Relay và chân `5V` của `ESP32-CAM`. Không lấy nguồn Servo từ chân 3.3V/5V trên board STM32 hay ESP32 để tránh sụt áp gây reset MCU.
+> 2. **Tách nguồn Servo & ESP32-CAM:** Dùng nguồn **5V ngoài (tối thiểu 5V–2A/3A)** cấp cho Servo thanh chắn và chân `5V` của `ESP32-CAM`. Không lấy nguồn Servo từ chân 3.3V/5V trên board STM32 hay ESP32 để tránh sụt áp gây reset MCU.
 > 3. **Mức logic 3.3V:** Tất cả giao tiếp UART giữa 4 MCU và module RFID RC522 đều dùng **3.3V**. Riêng cảm biến siêu âm `HC-SR04` (5V) cần qua cầu phân áp (`1kΩ` + `2kΩ`) ở chân `ECHO` trước khi đưa vào `STM32H7`.
 
 ---
@@ -17,20 +17,18 @@ flowchart LR
     PWR5V["Nguồn ngoài 5V (2A-3A)"] -->|5V + GND| SERVO["Servo Thanh chắn"]
     PWR5V -->|5V + GND| CAM["ESP32-CAM"]
     PWR5V -->|5V + GND| US["Siêu âm HC-SR04"]
-    PWR5V -->|5V + GND| RELAY["Relay (Tùy chọn)"]
 
     IR1["Bộ dò line 1 (5 IR: Ô 1-5)"] -->|5x Digital 3.3V| H7["STM32H7"]
     IR2["Bộ dò line 2 (5 IR: Ô 6-10)"] -->|5x Digital 3.3V| H7
     US -->|TRIG + ECHO phân áp| H7
     RFID["RFID RC522 (3.3V SPI)"] <-->|SPI1| H7
     H7 -->|PWM 50Hz| SERVO
-    H7 -->|GPIO| RELAY
-    H7 -->|SPI2| TFT["Màn hình 3.5" TFT"]
+    H7 -->|SPI2| TFT["Màn hình 3.5 inch TFT"]
 
     H7 <-->|"UART (115200, TX↔RX)"| S3["ESP32-S3 (Gateway)"]
     CAM <-->|"UART1 (115200, TX↔RX)"| S3
     P4["ESP32-P4 (rev 1.0)"] <-->|"UART2 (115200, TX↔RX)"| S3
-    P4 <-->|MIPI-DSI Ribbon| MIPI["Màn hình 2.7" MIPI"]
+    P4 <-->|MIPI-DSI Ribbon| MIPI["Màn hình 2.7 inch MIPI"]
 ```
 
 ---
@@ -48,7 +46,6 @@ flowchart LR
 | **Siêu âm (HC-SR04)**       | `TRIG` / `ECHO`                    | GPIO Out / Timer Input Capture | `PA0` (`TRIG`), `PA1` (`TIM2_CH2` - `ECHO`)                                            | `ECHO` qua cầu phân áp 5V → 3.3V.                                           |
 | **RFID RC522 (3.3V)**       | `SCK, MISO, MOSI, SDA(CS), RST`    | `SPI1` + 2 GPIO                | `PA5`(SCK), `PA6`(MISO), `PA7`(MOSI), `PA4`(CS), `PB0`(RST)                            | Tuyệt đối cấp **3.3V**, không cấp 5V.                                       |
 | **Servo thanh chắn**        | `PWM (Signal)`                     | `TIM3_CH1` (50Hz)              | `PB4` (hoặc `PC6`)                                                                     | Nguồn `5V` + `GND` lấy từ nguồn ngoài.                                      |
-| **Relay (Tùy chọn)**        | `IN`                               | GPIO Output                    | `PB1`                                                                                  | Điều khiển đèn trợ sáng cho CAM hoặc còi.                                   |
 | **Màn hình 3.5" TFT (SPI)** | `SCK, MOSI, MISO, CS, DC, RST, BL` | `SPI2` + 4 GPIO                | `PB13`(SCK), `PB15`(MOSI), `PB14`(MISO), `PB12`(CS), `PD8`(DC), `PD9`(RST), `PD10`(BL) | Dùng giao tiếp SPI để tiết kiệm chân.                                       |
 | **UART ↔** `ESP32-S3`       | `TX` / `RX`                        | `USART3` (115200)              | `PB10`(TX), `PB11`(RX)                                                                 | **Nối chéo:** STM32 `TX` (`PB10`) → S3 `RX`, STM32 `RX` (`PB11`) ← S3 `TX`. |
 
@@ -77,7 +74,7 @@ Board `ESP32-CAM (AI-Thinker)` có hầu hết chân đã nối với cảm bi�
 | **Nguồn cấp**                                    | `5V`, `GND`                                   | Nguồn ngoài `5V`                        | Không dùng chân `3.3V` để cấp nguồn chính; nguồn yếu sẽ gây lỗi `Brownout` khi chụp ảnh. |
 | **UART ↔** `ESP32-S3` **(Cách 1 — Khuyên dùng)** | `GPIO14` (`TX`), `GPIO15` (`RX`) dùng `UART1` | `GPIO18` (`RX`), `GPIO17` (`TX`) của S3 | **Điều kiện:** Không cắm thẻ nhớ SD. Giữ nguyên `GPIO1/GPIO3` để nạp code & xem log.     |
 | **UART ↔** `ESP32-S3` **(Cách 2 — Dự phòng)**    | `GPIO1` (`U0TXD`), `GPIO3` (`U0RXD`)          | `GPIO18` (`RX`), `GPIO17` (`TX`) của S3 | Chỉ cắm dây sang S3 **sau khi đã nạp firmware xong** (nếu không sẽ kẹt nạp code).        |
-| **Đèn Flash có sẵn**                             | `GPIO4`                                       | *(Tích hợp trên board)*                 | Có thể bật nhẹ khi chụp nếu thiếu sáng (hoặc dùng Relay ngoài).                          |
+| **Đèn Flash có sẵn**                             | `GPIO4`                                       | *(Tích hợp trên board)*                 | Có thể bật nhẹ khi chụp nếu thiếu sáng.                                                 |
 
 ---
 
