@@ -1,0 +1,32 @@
+{
+  "name": "spot-telemetry",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Smart Parking System (10 slots, 4 MCUs, MQTT, Supabase, Cloudflare MCP, Web & Mobile)",
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm -r --if-present lint",
+    "sim:mqtt": "pnpm --filter @spot-telemetry/mqtt-simulator start"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CatKod/spot-telemetry.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/CatKod/spot-telemetry/issues"
+  },
+  "homepage": "https://github.com/CatKod/spot-telemetry#readme"
+}

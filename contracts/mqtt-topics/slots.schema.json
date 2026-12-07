@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SlotsStatePayload",
+  "type": "object",
+  "required": ["ts", "free_count", "slots"],
+  "properties": {
+    "ts": { "type": "integer", "description": "Unix timestamp (seconds)" },
+    "free_count": { "type": "integer", "minimum": 0, "maximum": 10 },
+    "slots": {
+      "type": "array",
+      "minItems": 10,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "required": ["slot", "occupied"],
+        "properties": {
+          "slot": { "type": "integer", "minimum": 1, "maximum": 10 },
+          "occupied": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GateEventPayload",
+  "type": "object",
+  "required": ["ts", "direction", "rfid_uid", "action_taken"],
+  "properties": {
+    "ts": { "type": "integer" },
+    "direction": { "type": "string", "enum": ["IN", "OUT"] },
+    "rfid_uid": { "type": "string" },
+    "plate": { "type": ["string", "null"] },
+    "plate_confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "action_taken": {
+      "type": "string",
+      "enum": ["OPENED_AUTO", "OPENED_ADMIN", "DENIED_FULL", "DENIED_MISMATCH"]
+    },
+    "image_base64": { "type": ["string", "null"] }
+  }
+}

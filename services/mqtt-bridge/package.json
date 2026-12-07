@@ -1,0 +1,10 @@
+{
+  "name": "@spot-telemetry/mqtt-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "@spot-telemetry/shared-types": "workspace:*",
+    "@spot-telemetry/supabase-client": "workspace:*",
+    "@spot-telemetry/parking-utils": "workspace:*"
+  }
+}

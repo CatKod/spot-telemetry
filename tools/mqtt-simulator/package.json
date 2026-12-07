@@ -1,0 +1,11 @@
+{
+  "name": "@spot-telemetry/mqtt-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "echo 'Implement simulator entry point in src/index.ts'"
+  },
+  "dependencies": {
+    "@spot-telemetry/shared-types": "workspace:*"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "tools": [
+    {
+      "name": "get_parking_status",
+      "description": "Lấy trạng thái hiện tại của 10 ô đỗ xe và số chỗ trống còn lại",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "get_active_sessions",
+      "description": "Lấy danh sách xe đang gửi trong bãi (RFID, biển số, giờ vào)",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "get_gate_events",
+      "description": "Xem nhật ký sự kiện ra/vào cổng gần nhất",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": { "type": "integer", "default": 10, "minimum": 1, "maximum": 50 }
+        }
+      }
+    },
+    {
+      "name": "get_device_health",
+      "description": "Kiểm tra trạng thái Online/Offline của 4 MCU (esp32-s3, stm32h7, esp32-cam, esp32-p4)",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "control_gate_servo",
+      "description": "Gửi lệnh mở hoặc đóng thanh chắn Servo từ xa (chỉ dùng cho Admin)",
+      "inputSchema": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {
+          "action": { "type": "string", "enum": ["OPEN_SERVO", "CLOSE_SERVO"] }
+        }
+      }
+    }
+  ]
+}

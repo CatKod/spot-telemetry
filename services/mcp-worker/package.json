@@ -1,0 +1,8 @@
+{
+  "name": "@spot-telemetry/mcp-worker",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "@spot-telemetry/shared-types": "workspace:*"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeviceHeartbeatPayload",
+  "type": "object",
+  "required": ["ts", "gateway_rssi", "nodes"],
+  "properties": {
+    "ts": { "type": "integer" },
+    "gateway_rssi": { "type": "integer" },
+    "nodes": {
+      "type": "object",
+      "required": ["esp32-s3", "stm32h7", "esp32-cam", "esp32-p4"],
+      "additionalProperties": {
+        "type": "object",
+        "required": ["online"],
+        "properties": {
+          "online": { "type": "boolean" },
+          "uptime_sec": { "type": "integer" },
+          "last_error": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}
