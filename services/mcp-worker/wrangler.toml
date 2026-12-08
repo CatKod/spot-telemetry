@@ -1,0 +1,14 @@
+name = "spot-telemetry-mcp"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Bien moi truong — dat bang `wrangler secret put <TEN>` (KHONG commit gia tri).
+# SUPABASE_URL
+# SUPABASE_SERVICE_ROLE_KEY
+# MQTT_URL          (vd: mqtts://broker.emqx.io:8883)
+# MQTT_TOPIC_PREFIX (mac dinh spot-telemetry)
+# ADMIN_TOKEN       (token cho control_gate_servo; bo trong = dev mode)
+
+[observability]
+enabled = true

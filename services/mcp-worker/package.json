@@ -2,7 +2,27 @@
   "name": "@spot-telemetry/mcp-worker",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
+  "main": "./src/tools.ts",
+  "types": "./src/tools.ts",
+  "exports": {
+    ".": "./src/tools.ts"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test test/"
+  },
   "dependencies": {
-    "@spot-telemetry/shared-types": "workspace:*"
+    "@spot-telemetry/parking-utils": "workspace:*",
+    "@spot-telemetry/shared-types": "workspace:*",
+    "@spot-telemetry/supabase-client": "workspace:*",
+    "@supabase/supabase-js": "^2.120.0",
+    "mqtt": "^5.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.6.3"
   }
 }
