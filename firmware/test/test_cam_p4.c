@@ -152,10 +152,43 @@ static void test_p4_build_frames(void) {
     CHECK(strstr(buf, "\"ok\":false") != NULL, "tool_res ok=false");
 }
 
+static void test_cam_parse_capture(void) {
+    printf("cam_parse_capture:\n");
+    char req[CAM_MAX_REQ_ID];
+    bool flash;
+
+    CHECK(cam_parse_capture("{\"type\":\"capture\",\"req_id\":\"req_001\",\"flash\":true}", req,
+                            sizeof(req), &flash),
+          "frame capture hop le");
+    CHECK(strcmp(req, "req_001") == 0, "req_id doc dung");
+    CHECK(flash == true, "flash = true");
+
+    CHECK(cam_parse_capture("{\"type\":\"capture\",\"req_id\":\"req_A-b_9\"}", req, sizeof(req),
+                            &flash),
+          "req_id co dau - va _ van hop le");
+    CHECK(flash == false, "thieu flash -> false");
+
+    CHECK(!cam_parse_capture("{\"type\":\"ocr_result\",\"req_id\":\"req_001\"}", req, sizeof(req),
+                             &flash),
+          "sai type -> tu choi");
+    CHECK(!cam_parse_capture("{\"type\":\"capture\"}", req, sizeof(req), &flash),
+          "thieu req_id -> tu choi");
+    CHECK(!cam_parse_capture("{\"type\":\"capture\",\"req_id\":\"c1a2b3c4\"}", req, sizeof(req),
+                             &flash),
+          "req_id sai tien to req_ -> tu choi");
+    CHECK(!cam_parse_capture("{\"type\":\"capture\",\"req_id\":\"req_co dau cach\"}", req,
+                             sizeof(req), &flash),
+          "req_id co ky tu la -> tu choi");
+    CHECK(!cam_parse_capture("khong phai json", req, sizeof(req), &flash),
+          "chuoi rac -> tu choi");
+    CHECK(!cam_parse_capture(NULL, req, sizeof(req), &flash), "NULL -> tu choi");
+}
+
 int main(void) {
     printf("=== firmware/esp32-cam + esp32-p4-chatbot core tests ===\n\n");
     test_cam_evaluate();
     test_cam_build();
+    test_cam_parse_capture();
     test_p4_parse_tool_tag();
     test_p4_prompt();
     test_p4_build_frames();

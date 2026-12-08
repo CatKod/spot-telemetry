@@ -75,6 +75,19 @@ size_t cam_build_ocr_result(const cam_outcome_t *outcome, char *out, size_t out_
  */
 size_t cam_build_ocr_error(const cam_outcome_t *outcome, char *out, size_t out_len);
 
+/**
+ * Parse mot dong NDJSON `capture` (S3 -> CAM).
+ *
+ * Chi nhan frame `type":"capture"`. Frame khac hoac thieu `req_id` -> false.
+ *
+ * @param line        Mot dong JSON, null terminated.
+ * @param out_req_id  Buffer nhan `req_id` (echo lai trong cau tra loi).
+ * @param req_id_len  Kich thuoc buffer.
+ * @param out_flash   Nhan co bat flash LED hay khong (co the NULL).
+ * @return true neu la frame `capture` hop le.
+ */
+bool cam_parse_capture(const char *line, char *out_req_id, size_t req_id_len, bool *out_flash);
+
 #ifdef __cplusplus
 }
 #endif
