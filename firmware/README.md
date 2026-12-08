@@ -24,8 +24,9 @@ firmware/
 
 **Tach `core/` (logic) va `port/` (HAL)** la chu dich:
 `core/` khong include mot header nao cua STM32 hay ESP-IDF, nen chay
-unit test ngay tren may dev. Phan I/O that (DMA, SPI, I2C camera, MQTT TLS)
-nam o `port/` va **chua duoc viet** — xem phan "Viec con lai".
+unit test ngay tren may dev. Phan I/O that nam o `port/` / `*_link` /
+`app`, da viet xong cho ca 4 node (xem bang trạng thái bên dưới).
+**Chua chay tren silicon lan nao** — moi thu moi la build + test host.
 
 ## Chay unit test (khong can board)
 
@@ -138,5 +139,6 @@ theo checklist `docs/hardware-bringup-checklist.md`.
 5. **~~Model `cactus` cho P4~~** — da kiem chung va loai bo: `cactus` khong phat
    hanh build cho ESP32/Xtensa/riscv32. P4 dung chatbot luat. Chi tiet:
    `firmware/esp32-p4-chatbot/MODULE.md`.
-6. **Man hinh MIPI-DSI 2.8" (ST7701S 480x640 1 lane) + cam ung CST826** tren P4 —
-   chua khoi tao driver.
+6. ~~**Man hinh MIPI-DSI 2.8"**~~ — **da viet driver** `port_display.c` (ST7701S
+   v1.1.5, 1 lane, 480x640 RGB888, LVGL 9.2.2) + `ui_p4.c`. **Chua nhin thay
+   hinh that.** Cam ung `CST826` van chua lam — chua co ban do chan I2C.
