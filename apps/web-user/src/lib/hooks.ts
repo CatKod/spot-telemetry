@@ -6,7 +6,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { subscribeToTables } from '@spot-telemetry/supabase-client/realtime';
 import {
+  getBrowserClient,
   loadUserDashboard,
   lookupActiveSession,
   type UserDashboardData,
@@ -21,17 +23,30 @@ export interface AsyncState<T> {
   error: string | null;
 }
 
+/** Trang thai kenh realtime — dung de hien thi dau "ket noi truc tiep". */
+export interface RealtimeState {
+  status: string;
+  live: boolean;
+}
+
 /**
  * Tai du lieu dashboard theo chu ky `intervalMs` (mac dinh 10 giay — cung
  * chu ky heartbeat cua firmware).
+ *
+ * Polling la duong fallback chinh; realtime subscription (Supabase
+ * `postgres_changes`) la duong nhanh — khi co thay doi o bang, hook fetch lai
+ * ngay ma khong phai doi het chu ky.
  */
-export function useDashboard(intervalMs = 10_000): AsyncState<UserDashboardData> & { refresh: () => void } {
+export function useDashboard(
+  intervalMs = 10_000
+): AsyncState<UserDashboardData> & { refresh: () => void; realtime: RealtimeState } {
   const [state, setState] = useState<AsyncState<UserDashboardData>>({
     data: null,
     loading: true,
     error: null,
   });
   const [nonce, setNonce] = useState(0);
+  const [realtime, setRealtime] = useState<RealtimeState>({ status: 'connecting', live: false });
 
   useEffect(() => {
     let cancelled = false;
@@ -62,8 +77,32 @@ export function useDashboard(intervalMs = 10_000): AsyncState<UserDashboardData>
     return () => clearInterval(timer);
   }, [intervalMs]);
 
+  // Realtime: 3 bang du lieu cua trang chu. Poll van chay song song nen
+  // khi websocket bi chan (proxy, mang hoc) van co du lieu.
+  useEffect(() => {
+    let unsubscribe: (() => void) | null = null;
+    try {
+      unsubscribe = subscribeToTables(
+        getBrowserClient(),
+        ['parking_slots', 'parking_sessions', 'gate_events'],
+        {
+          channelName: 'web-user',
+          pollIntervalMs: 0,
+          onChange: () => setNonce((n) => n + 1),
+          onStatus: (status) =>
+            setRealtime({ status, live: status === 'SUBSCRIBED' }),
+        }
+      );
+    } catch {
+      setRealtime({ status: 'unavailable', live: false });
+    }
+    return () => {
+      unsubscribe?.();
+    };
+  }, []);
+
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
-  return { ...state, refresh };
+  return { ...state, refresh, realtime };
 }
 
 /** Tra cuu phien dang gui theo bien so / 4 so cuoi the RFID. */

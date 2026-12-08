@@ -16,7 +16,7 @@ function formatClock(date: Date): string {
 }
 
 export default function App() {
-  const { data, loading, error, refresh } = useDashboard(10_000);
+  const { data, loading, error, refresh, realtime } = useDashboard(10_000);
   const now = useNow(1000);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
 
@@ -62,6 +62,11 @@ export default function App() {
             <span className={syncDotClass} aria-hidden="true" />
             <span>{syncLabel}</span>
           </span>
+          {realtime.live ? (
+            <span className="live-badge" title="Đang nhận dữ liệu trực tiếp từ Supabase Realtime">
+              ● Kết nối trực tiếp
+            </span>
+          ) : null}
           <button type="button" className="btn" onClick={refresh} disabled={loading}>
             {loading ? 'Đang tải…' : 'Làm mới'}
           </button>
