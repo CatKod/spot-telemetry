@@ -3,3 +3,5 @@ packages:
   - "services/*"
   - "packages/*"
   - "tools/mqtt-simulator"
+  - "tools/test-utils"
+  - "tools/uart-mock"

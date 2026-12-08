@@ -59,6 +59,12 @@ sdkconfig.old
 *.map
 *.uf2
 
+# Firmware: unit test build tren host (gcc)
+firmware/**/*.exe
+firmware/**/test_core
+firmware/**/test_gateway
+firmware/**/test_cam_p4
+
 # ==========================================
 # Firmware: STM32H7 / CMake / ARM GCC
 # ==========================================
