@@ -1,0 +1,17 @@
+{
+  "name": "@spot-telemetry/test-utils",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "aedes": "^1.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2"
+  }
+}
