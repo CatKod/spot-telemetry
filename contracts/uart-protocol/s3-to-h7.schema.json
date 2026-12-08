@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spot-telemetry.dev/contracts/uart/s3-to-h7.schema.json",
+  "title": "S3ToH7Message",
+  "description": "Khung tin nhanh tu ESP32-S3 gui xuong STM32H7 (UART3, 115200bps, NDJSON ket thuc bang \\n)",
+  "type": "object",
+  "required": ["type"],
+  "oneOf": [
+    { "$ref": "#/$defs/cmd" },
+    { "$ref": "#/$defs/heartbeatAck" }
+  ],
+  "$defs": {
+    "cmd": {
+      "title": "GateCommand",
+      "description": "Lenh dieu khien barrier + noi dung hien thi tren man TFT 3.5 inch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "servo"],
+      "properties": {
+        "type": { "const": "cmd" },
+        "servo": {
+          "type": "string",
+          "enum": ["OPEN", "CLOSE", "HOLD"],
+          "description": "OPEN mo thanh chan, CLOSE dong, HOLD giu nguyen (anti-crush)."
+        },
+        "tft_msg": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Chuoi hien thi tren man 3.5 inch, toi da 64 ky tu."
+        },
+        "tft_color": {
+          "type": "string",
+          "enum": ["GREEN", "RED", "YELLOW", "BLUE", "WHITE"],
+          "description": "Mau nen man hinh, mac dinh GREEN."
+        },
+        "hold_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000,
+          "description": "Thoi gian giu barrier OPEN truocc khi tu dong ha (chong ke)."
+        },
+        "cmd_id": {
+          "type": "string",
+          "description": "Ma lenh de STM32H7 bao ACK, khop voi command_id cua MQTT."
+        }
+      }
+    },
+    "heartbeatAck": {
+      "title": "HeartbeatAck",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "heartbeat_ack" },
+        "uptime_sec": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

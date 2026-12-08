@@ -2,37 +2,141 @@
   "tools": [
     {
       "name": "get_parking_status",
-      "description": "Lấy trạng thái hiện tại của 10 ô đỗ xe và số chỗ trống còn lại",
-      "inputSchema": { "type": "object", "properties": {} }
+      "description": "Lay trang thai hien tai cua 10 o do xe va so cho trong con lai",
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["free_count", "total_slots", "full", "slots"],
+        "properties": {
+          "free_count": { "type": "integer", "minimum": 0, "maximum": 10 },
+          "total_slots": { "type": "integer", "const": 10 },
+          "full": { "type": "boolean" },
+          "slots": {
+            "type": "array",
+            "minItems": 10,
+            "maxItems": 10,
+            "items": { "$ref": "#/$defs/slot" }
+          },
+          "updated_at": { "type": "string" }
+        }
+      }
     },
     {
       "name": "get_active_sessions",
-      "description": "Lấy danh sách xe đang gửi trong bãi (RFID, biển số, giờ vào)",
-      "inputSchema": { "type": "object", "properties": {} }
-    },
-    {
-      "name": "get_gate_events",
-      "description": "Xem nhật ký sự kiện ra/vào cổng gần nhất",
+      "description": "Lay danh sach xe dang gui trong bai (RFID, bien so, gio vao, thoi luong da gui)",
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true },
       "inputSchema": {
         "type": "object",
         "properties": {
-          "limit": { "type": "integer", "default": 10, "minimum": 1, "maximum": 50 }
+          "limit": { "type": "integer", "default": 50, "minimum": 1, "maximum": 200 },
+          "plate": {
+            "type": "string",
+            "description": "Loc theo bien so (khong phan biet hoa thuong, bo dau cach)."
+          },
+          "rfid_suffix": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16,
+            "description": "Loc theo 4 so cuoi cua the RFID."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["count", "sessions"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 0 },
+          "sessions": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/session" }
+          }
+        }
+      }
+    },
+    {
+      "name": "get_gate_events",
+      "description": "Xem nhat ky su kien ra/vao cong gan nhat",
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": { "type": "integer", "default": 10, "minimum": 1, "maximum": 50 },
+          "direction": { "type": "string", "enum": ["IN", "OUT"] }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["count", "events"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 0 },
+          "events": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/gateEvent" }
+          }
         }
       }
     },
     {
       "name": "get_device_health",
-      "description": "Kiểm tra trạng thái Online/Offline của 4 MCU (esp32-s3, stm32h7, esp32-cam, esp32-p4)",
-      "inputSchema": { "type": "object", "properties": {} }
+      "description": "Kiem tra trang thai Online/Offline cua 4 MCU (esp32-s3, stm32h7, esp32-cam, esp32-p4)",
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true },
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["count", "devices", "all_online"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 0, "maximum": 4 },
+          "all_online": { "type": "boolean" },
+          "devices": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/deviceStatus" }
+          }
+        }
+      }
     },
     {
       "name": "control_gate_servo",
-      "description": "Gửi lệnh mở hoặc đóng thanh chắn Servo từ xa (chỉ dùng cho Admin)",
+      "description": "Gui lenh mo hoac dong thanh chan Servo tu xa (chi dung cho Admin)",
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false },
       "inputSchema": {
         "type": "object",
         "required": ["action"],
         "properties": {
-          "action": { "type": "string", "enum": ["OPEN_SERVO", "CLOSE_SERVO"] }
+          "action": { "type": "string", "enum": ["OPEN_SERVO", "CLOSE_SERVO", "OVERRIDE_ALLOW"] },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Phien can xac nhan - bat buoc voi OVERRIDE_ALLOW."
+          },
+          "issued_by": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Dinh danh nguoi/agent phat hanh lenh."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["command_id", "action", "accepted"],
+        "properties": {
+          "command_id": { "type": "string" },
+          "action": {
+            "type": "string",
+            "enum": ["OPEN_SERVO", "CLOSE_SERVO", "OVERRIDE_ALLOW"]
+          },
+          "accepted": { "type": "boolean" },
+          "reason": {
+            "type": ["string", "null"],
+            "description": "Ly do tu choi lenh (vd: thieu session_id, thieu quyen Admin)."
+          },
+          "published_at": { "type": "string" }
         }
       }
     }

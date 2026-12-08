@@ -1,21 +1,47 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spot-telemetry.dev/contracts/mqtt/slots.state.schema.json",
   "title": "SlotsStatePayload",
+  "description": "Payload topic {prefix}/slots/state. Retain=true, QoS 1. Publish moi khi trang thai 10 o thay doi.",
   "type": "object",
+  "additionalProperties": false,
   "required": ["ts", "free_count", "slots"],
   "properties": {
-    "ts": { "type": "integer", "description": "Unix timestamp (seconds)" },
-    "free_count": { "type": "integer", "minimum": 0, "maximum": 10 },
+    "ts": {
+      "type": "integer",
+      "description": "Unix timestamp (giay)."
+    },
+    "free_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10,
+      "description": "So o trong. Phai bang so phan tu occupied=false."
+    },
+    "full": {
+      "type": "boolean",
+      "description": "true khi free_count = 0. Client dung de hien thi banner BAI DA DAY."
+    },
     "slots": {
       "type": "array",
       "minItems": 10,
       "maxItems": 10,
+      "uniqueItems": true,
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["slot", "occupied"],
         "properties": {
-          "slot": { "type": "integer", "minimum": 1, "maximum": 10 },
-          "occupied": { "type": "boolean" }
+          "slot": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "So o (1..10). Phai giu dung 10 phan tu, khong rut gon."
+          },
+          "occupied": { "type": "boolean" },
+          "locked": {
+            "type": "boolean",
+            "description": "true = admin khoa o bao tri. O dang bao tri van duoc tinh vao free_count."
+          }
         }
       }
     }

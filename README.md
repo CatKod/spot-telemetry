@@ -1,0 +1,276 @@
+# spot-telemetry
+
+> **Hệ thống Bãi Đỗ Xe Thông Minh** — mô hình đồ án môn học, 10 chỗ đỗ, 4 MCU, MQTT, Supabase, MCP Server (Cloudflare), Web & Mobile.
+
+Repo hiện tại đã hoàn tất **Bước 1 (chốt nền `contracts/`)** — schema SQL + RLS + storage + realtime, JSON Schema cho UART/MQTT, TS types sinh từ DB, và 2 lệnh verify tự động. Phần còn lại (firmware app logic, services, apps) mới chỉ có khung `MODULE.md` + `package.json` rỗng.
+
+---
+
+## 1. Mục tiêu dự án
+
+Xây dựng một bãi đỗ xe thông minh 10 ô theo mô hình sa bàn, tự động nhận diện xe ra/vào, đối chiếu thẻ RFID với biển số (OCR), đồng bộ trạng thái real-time lên Web/Mobile, và cho phép điều khiển cổng từ xa kèm chatbot offline tại chỗ.
+
+Tài liệu kiến trúc chi tiết (đầy đủ, tiếng Việt) nằm ở [`PROJECT_IDEA.md`](./PROJECT_IDEA.md).
+
+## 2. Kiến trúc tổng thể
+
+```mermaid
+flowchart LR
+    subgraph Edge["Tầng Edge (4 MCU)"]
+        H7["STM32H7\n10x IR + Siêu âm + RFID\nServo + TFT 3.5\"]
+        CAM["ESP32-CAM\nChụp & OCR biển số"]
+        S3["ESP32-S3\nMQTT Gateway"]
+        P4["ESP32-P4\nChatbot offline"]
+    end
+
+    H7 <-->|UART| S3
+    CAM <-->|UART| S3
+    S3 <-->|UART ctx| P4
+
+    S3 <-->|Wi-Fi / MQTT| MQTT["MQTT Server riêng"]
+    MQTT <--> BRIDGE["services/mqtt-bridge"]
+    BRIDGE <--> SB["Supabase\nPostgreSQL + Auth + Realtime"]
+
+    SB --> APP["apps/mobile"]
+    SB --> WEBU["apps/web-user"]
+    SB --> WEBA["apps/web-admin"]
+
+    SB <--> MCP["services/mcp-worker\n(Cloudflare Worker)"]
+    MCP <--> AI["AI Agent / LLM Client"]
+```
+
+**Điểm cốt lõi:** chỉ `ESP32-S3` được phép nối MQTT Server. Toàn bộ luồng lệnh đi xuống phần cứng đều đi qua S3 → UART → STM32H7.
+
+### Vai trò 4 MCU
+
+| MCU | Ngoại vi chính | Nhiệm vụ |
+| :--- | :--- | :--- |
+| **STM32H7** (không Wi-Fi) | 10 GPIO IR, siêu âm (TIM2 IC), RFID (SPI1), TFT 3.5" (SPI2), Servo (TIM3 CH1), UART3 | Bộ điều phối I/O thời gian thực: đọc cảm biến, debounce, điều khiển barrier, hiển thị TFT |
+| **ESP32-CAM** | Camera, UART | Edge AI: chụp & OCR biển số khi được trigger |
+| **ESP32-S3** | Wi-Fi, 3 cổng UART | MQTT Gateway trung tâm: gom dữ liệu, publish JSON, nhận lệnh từ server |
+| **ESP32-P4** (rev 1.0) | MIPI-DSI 2.7", UART | Embedded chatbot offline (model ~28–50MB), nhận context thực tế qua UART |
+
+## 3. Cấu trúc thư mục (Contract-First Monorepo)
+
+```text
+spot-telemetry/
+├── PROJECT_IDEA.md          # Kiến trúc tổng thể (nguồn ý tưởng chuẩn)
+├── README.md                # File này
+├── .env.example             # Mẫu biến môi trường
+├── pnpm-workspace.yaml      # Workspace pnpm (apps, services, packages, tools/mqtt-simulator)
+│
+├── contracts/               # [READ-ONLY khi code song song] Nguồn chân lý duy nhất
+│   ├── uart-protocol/       # JSON Schema cho 4 nhánh UART giữa 4 MCU
+│   ├── mqtt-topics/         # Topic + JSON Schema payload MQTT
+│   ├── database/            # 0001_schema.sql, 0002_rls_grants.sql, types.ts
+│   └── mcp-tools/           # Schema tool của MCP Server
+│
+├── firmware/                # Tầng nhúng — mỗi MCU 1 project độc lập
+│   ├── stm32h7/             # [CÓ CODE] CMake + CubeMX generated
+│   ├── esp32-cam/           # [KHUNG]   ESP-IDF
+│   ├── esp32-s3-gateway/    # [KHUNG]   ESP-IDF
+│   └── esp32-p4-chatbot/    # [KHUNG]   ESP-IDF v5.5 (bắt buộc cho P4 rev 1.0)
+│
+├── packages/                # Thư viện TS dùng chung
+│   ├── shared-types/        # Type sinh từ contracts/ (Slot, Session, GateEvent, DeviceStatus)
+│   ├── supabase-client/     # Factory client + hằng số bảng
+│   └── parking-utils/       # normalizePlate, levenshteinDistance, isPlateFuzzyMatch
+│
+├── services/                # Tầng backend
+│   ├── mqtt-bridge/         # [KHUNG] MQTT ↔ Supabase, đối chiếu biển số, tạo/đóng session
+│   └── mcp-worker/          # [KHUNG] MCP Server trên Cloudflare Worker
+│
+├── apps/                    # Tầng giao diện
+│   ├── web-user/            # [KHUNG] Tra cứu 10 ô real-time
+│   ├── web-admin/           # [KHUNG] Giám sát, fallback queue, điều khiển Servo
+│   └── mobile/              # [KHUNG] App Android & iOS
+│
+├── tools/                   # Công cụ test không cần phần cứng
+│   ├── mqtt-simulator/      # [KHUNG] Giả lập ESP32-S3 bắn MQTT
+│   └── uart-mock/           # [KHUNG] Script Python giả lập luồng NDJSON UART
+│
+└── docs/
+    ├── pinout-diagram.md    # Sơ đồ nối dây & pinout 4 MCU
+    └── deployment.md        # Hướng dẫn deploy
+```
+
+**Nguyên tắc bất di bất dịch:** mỗi AI/người chỉ sửa trong **1 thư mục module duy nhất**. `contracts/` là read-only khi chạy song song. Không app nào import trực tiếp code của app khác — logic chung phải nằm trong `packages/`.
+
+## 4. Trạng thái hiện tại
+
+### Đã có nội dung thực sự
+
+| Hạng mục | Trạng thái |
+| :--- | :--- |
+| Kiến trúc tổng thể | ✅ `PROJECT_IDEA.md` đầy đủ |
+| Contract UART (NDJSON) | ✅ JSON Schema cho cả 4 nhánh (H7↔S3, S3↔CAM, S3↔P4) + bảng fallback |
+| Contract MQTT | ✅ 4 topic + JSON Schema (`slots`, `gate/event`, `gate/command`, `heartbeat`) |
+| Schema database | ✅ `0001_schema.sql` (5 bảng, 5 enum, index, trigger, seed) — **idempotent** |
+| RLS + Grants | ✅ `0002_rls_grants.sql` — 13 policy, 3 role, bucket `plate-images`, realtime publication |
+| TS types từ DB | ✅ `contracts/database/types.ts` (shape `supabase gen types`) |
+| Contract MCP tools | ✅ 5 tool với **input + output schema** + annotations |
+| `packages/shared-types` | ✅ Interface DB + wire types (MQTT payload, UART frame) |
+| `packages/parking-utils` | ✅ `normalizePlate`, `levenshteinDistance`, `isPlateFuzzyMatch`, `matchPlate`, `calculateFee` |
+| `packages/supabase-client` | 🟡 Chỉ mới có hằng số `TABLES`, chưa có factory client |
+| `firmware/stm32h7` | 🟡 CubeMX scaffold: GPIO/SPI1/SPI2/TIM2/TIM3/USART3 + linker script, **chưa có logic app** |
+| Pinout & nối dây | ✅ `docs/pinout-diagram.md` + `.ioc` khớp |
+| Verify tự động | ✅ `pnpm contracts:check` — validate schema + apply SQL 2 lần vào Postgres thật |
+
+### Chưa có gì (cần làm)
+
+- Toàn bộ `firmware/esp32-*` (chưa có project ESP-IDF thật).
+- Logic ứng dụng STM32H7: đọc IR, debounce, đo siêu âm, RFID, điều khiển Servo, driver TFT.
+- `services/mqtt-bridge` và `services/mcp-worker` (chưa có source code).
+- Toàn bộ `apps/*` (chưa có source code).
+- `tools/mqtt-simulator` và `tools/uart-mock` (chưa có source code).
+- Chưa có `pnpm-workspace.yaml` khai báo `firmware/*` (không cần — chúng không phải JS).
+- Chưa có test, CI, lint config.
+
+## 5. Hợp đồng giao tiếp (rút gọn)
+
+### 5.1 UART — NDJSON, 115200 bps, kết thúc `\n`
+
+| Hướng | Payload ví dụ |
+| :--- | :--- |
+| H7 → S3 | `{"type":"slots","mask":"1010011000","free":6}` |
+| H7 → S3 | `{"type":"gate_trigger","present":true}` |
+| H7 → S3 | `{"type":"rfid","uid":"A1B2C3D4","dir":"IN"}` |
+| S3 → H7 | `{"type":"cmd","servo":"OPEN","tft_msg":"WELCOME 51A-12345"}` |
+| S3 → CAM | `{"type":"capture","req_id":"req_001"}` |
+| CAM → S3 | `{"type":"ocr_result","req_id":"req_001","plate":"51A12345","conf":0.91}` |
+| S3 → P4 | `{"type":"ctx","free":4,"occupied":[1,2,3,5,6,7],"gate":"CLOSED"}` |
+| P4 → S3 | `{"type":"tool_req","tool":"GET_SLOTS"}` |
+
+### 5.2 MQTT — prefix mặc định `spot-telemetry`
+
+| Topic | Chiều | QoS | Retain |
+| :--- | :--- | :--- | :--- |
+| `{prefix}/slots/state` | MCU → Server | 1 | true |
+| `{prefix}/gate/event` | MCU → Server | 1 | false |
+| `{prefix}/gate/command` | Server → MCU | 1 | false |
+| `{prefix}/devices/heartbeat` | MCU → Server | 0 | true |
+
+### 5.3 Database (Supabase)
+
+`parking_slots` (10 ô) · `rfid_cards` · `parking_sessions` · `gate_events` · `device_status` (4 MCU).
+Enum: `slot_status`, `session_status`, `gate_direction`, `device_node_id`.
+
+### 5.4 MCP tools
+
+`get_parking_status` · `get_active_sessions` · `get_gate_events` · `get_device_health` · `control_gate_servo`.
+
+## 6. Nghiệp vụ cốt lõi
+
+**RFID làm khóa chính, biển số làm lớp xác thực & đối chiếu.**
+
+- **Xe VÀO:** siêu âm phát hiện xe → trigger CAM chụp/OCR → quẹt RFID → nếu bãi còn chỗ và thẻ hợp lệ thì mở Servo, ghi session `ACTIVE`.
+  - *Fallback:* CAM mờ/timeout → vẫn cho qua bằng RFID, đánh dấu `plate_verified = false`, cảnh báo lên Web Admin để sửa tay.
+- **Xe RA:** siêu âm → CAM OCR `plate_out` → quẹt RFID → đối chiếu session `ACTIVE` với fuzzy match Levenshtein ≤ 1 (chịu lỗi OCR `8`/`B`, `0`/`O`).
+  - *Fallback:* không khớp → **không** tự động mở Servo, hiện cảnh báo trên TFT + Web Admin; Admin bấm "Xác nhận mở cống" (MQTT → S3 → H7 → Servo) hoặc quẹt thẻ Master tại mô hình.
+- **Chế độ FULL:** 10/10 ô có xe → TFT báo `FULL`, Servo từ chối mở cho xe vào (trừ khi Admin mở thủ công).
+- **Chống kẹp thanh chắn:** sau khi mở, chờ siêu âm hết vật cản + thêm 1–2s mới hạ thanh chắn.
+
+## 7. Pinout phần cứng (tóm tắt)
+
+| STM32H7 (STM32H723ZGTx, LQFP144) | Chân |
+| :--- | :--- |
+| IR ô 1–10 (2 bộ dò line) | `PE0` … `PE9` (Input, No-Pull) |
+| Siêu âm HC-SR04 | `PA0` (TRIG, Output) · `PA1` (ECHO → TIM2_CH2 Input Capture) |
+| RFID RC522 (SPI1) | `PA5` SCK · `PA6` MISO · `PA7` MOSI · `PA4` CS · `PB0` RST |
+| Servo (TIM3_CH1, 50Hz) | `PC6` (AF2) |
+| TFT 3.5" (SPI2) | `PB13` SCK · `PB14` MISO · `PB15` MOSI · `PB12` CS · `PD8` DC · `PD9` RST · `PD10` BL |
+| UART ↔ ESP32-S3 | `PB10` TX · `PB11` RX (USART3, 115200) |
+
+| ESP32-S3 | Chân |
+| :--- | :--- |
+| UART0 ↔ STM32H7 | TX `GPIO43` · RX `GPIO44` |
+| UART1 ↔ ESP32-CAM | TX `GPIO17` · RX `GPIO18` |
+| UART2 ↔ ESP32-P4 | TX `GPIO8` · RX `GPIO9` |
+
+Lưu ý nguồn: Servo và ESP32-CAM dùng **nguồn 5V ngoài (2–3A)**; RC522 cấp **3.3V**; `ECHO` HC-SR04 cần cầu phân áp 5V → 3.3V. Chi tiết: [`docs/pinout-diagram.md`](./docs/pinout-diagram.md).
+
+## 8. Cài đặt & chạy
+
+### Yêu cầu
+
+- Node.js ≥ 20, pnpm ≥ 9
+- ARM GCC toolchain (`arm-none-eabi-gcc`) + CMake ≥ 3.22 + Ninja (cho firmware STM32H7)
+- ESP-IDF (v5.5 cho ESP32-P4) — chưa cần khi mới init
+- Supabase project + MQTT Broker riêng
+
+### Cấu hình biến môi trường
+
+```bash
+cp .env.example .env
+# điền MQTT_HOST/PORT/USER/PASS, MQTT_TOPIC_PREFIX,
+#      SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
+```
+
+### Lệnh hiện có (ở root)
+
+```bash
+pnpm install          # cài dependency workspace
+pnpm build            # build tất cả package có script "build"
+pnpm typecheck        # typecheck các package TS
+pnpm lint
+pnpm sim:mqtt         # chạy MQTT simulator (sau khi implement src/index.ts)
+pnpm contracts:check  # verify contracts: JSON Schema + SQL idempotent
+```
+
+### Verify contracts
+
+```bash
+pnpm contracts:validate   # parse + compile JSON Schema, validate payload mẫu, check nhất quán enum
+pnpm contracts:verify-sql # apply SQL 2 lần vào Postgres thật (PGlite), assert cấu trúc
+```
+
+`contracts:verify-sql` dùng [PGlite](https://pglite.dev) — Postgres thật chạy trong WASM, không cần Docker hay tài khoản Supabase. Nó tự tạo role `anon` / `authenticated` / `service_role` và schema `storage` tối giản để mô phỏng nền tảng.
+
+### Build firmware STM32H7
+
+```bash
+cd firmware/stm32h7
+cmake --preset Debug
+cmake --build --preset Debug
+```
+
+## 9. Lộ trình phát triển
+
+Theo `PROJECT_IDEA.md` §7.3, chia làm 4 giai đoạn:
+
+1. **Bước 1 (tuần tự — chốt nền):** ✅ **ĐÃ XONG** — `contracts/` đầy đủ: SQL idempotent + RLS + storage + realtime, JSON Schema UART/MQTT, TS types, 5 MCP tool có output schema, 2 lệnh verify tự động.
+2. **Bước 2 (song song — Core):** 6 luồng độc lập — `firmware/stm32h7` · `firmware/esp32-cam` · `firmware/esp32-s3-gateway` · `firmware/esp32-p4-chatbot` · `services/mqtt-bridge` + `tools/mqtt-simulator` · `services/mcp-worker`.
+3. **Bước 3 (song song — Client):** sau khi `packages/` có types — `apps/web-user` · `apps/web-admin` · `apps/mobile` (test bằng `mqtt-simulator`).
+4. **Bước 4 (tích hợp):** ghép phần cứng thật, chạy end-to-end: Siêu âm → CAM → RFID → MQTT → Supabase → Web/App.
+
+**Ưu tiên đề xuất cho bước tiếp theo** (vì giải phóng phần cứng và phần server song song):
+
+1. Implement `tools/mqtt-simulator` trước — để các luồng backend/web test được ngay, không cần mạch thật.
+2. Hoàn thiện `packages/supabase-client` (factory client + hook) — nền cho cả 3 app.
+3. Implement `services/mqtt-bridge` — kết nối MQTT ↔ Supabase, tạo/đóng session, fuzzy match biển số (dùng `matchPlate` trong `parking-utils`).
+4. Logic ứng dụng `firmware/stm32h7` — đọc IR + debounce + đo siêu âm + RFID + Servo.
+5. `services/mcp-worker` + `apps/web-admin` — hàng đợi fallback và điều khiển cổng từ xa.
+
+## 10. Nguyên tắc làm việc trong repo
+
+- **Contracts là read-only** khi nhiều luồng code song song; mọi thay đổi phải được thống nhất trước rồi thông báo lại.
+- **Cô lập theo thư mục sở hữu** — mỗi người/AI chỉ sửa 1 module duy nhất.
+- **Mỗi module tự verify** — có build riêng (`CMakeLists.txt`, `package.json`, `wrangler.toml`) và lệnh kiểm tra riêng.
+- **Không hardcode secret** — mọi thông tin nhạy cảm đọc từ `.env` / build flags.
+- **Tách tiến độ firmware và software** — `tools/simulators` cho phép backend/web/app chạy được trước khi có mạch thật.
+
+## 11. Tài liệu tham chiếu
+
+| Tài liệu | Nội dung |
+| :--- | :--- |
+| [`PROJECT_IDEA.md`](./PROJECT_IDEA.md) | Kiến trúc tổng thể, luồng nghiệp vụ, phân vai 4 MCU, đề xuất chia luồng AI |
+| [`docs/pinout-diagram.md`](./docs/pinout-diagram.md) | Sơ đồ nối dây, pinout chi tiết từng MCU, checklist đóng điện |
+| [`docs/deployment.md`](./docs/deployment.md) | Hướng dẫn deploy Database → Bridge → MCP → Web → Mobile |
+| [`contracts/README.md`](./contracts/README.md) | Mô tả contract và quy tắc read-only |
+| [`contracts/uart-protocol/README.md`](./contracts/uart-protocol/README.md) | Spec UART NDJSON |
+| [`contracts/mqtt-topics/README.md`](./contracts/mqtt-topics/README.md) | Bảng topic MQTT |
+
+---
+
+**Trạng thái:** Bước 1 xong — `contracts/` hoàn chỉnh + verify tự động.
+**Ngày cập nhật:** 2026-12-08

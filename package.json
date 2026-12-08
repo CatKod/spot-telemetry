@@ -7,7 +7,15 @@
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "pnpm -r --if-present lint",
-    "sim:mqtt": "pnpm --filter @spot-telemetry/mqtt-simulator start"
+    "sim:mqtt": "pnpm --filter @spot-telemetry/mqtt-simulator start",
+    "contracts:validate": "node tools/validate-contracts.mjs",
+    "contracts:verify-sql": "node tools/contracts/verify-sql.mjs",
+    "contracts:check": "pnpm contracts:validate && pnpm contracts:verify-sql"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.14",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1"
   },
   "engines": {
     "node": ">=20.0.0",

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spot-telemetry.dev/contracts/uart/h7-to-s3.schema.json",
+  "title": "H7ToS3Message",
+  "description": "Khung tin nhanh tu STM32H7 gui sang ESP32-S3 (UART3, 115200bps, NDJSON ket thuc bang \\n)",
+  "type": "object",
+  "required": ["type"],
+  "oneOf": [
+    { "$ref": "#/$defs/slots" },
+    { "$ref": "#/$defs/gateTrigger" },
+    { "$ref": "#/$defs/rfid" },
+    { "$ref": "#/$defs/heartbeat" }
+  ],
+  "$defs": {
+    "slots": {
+      "title": "SlotsState",
+      "description": "Trang thai 10 o do. mask la bitstring 10 ky tu, index 0 = o 1, '1' = co xe.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "mask", "free"],
+      "properties": {
+        "type": { "const": "slots" },
+        "mask": {
+          "type": "string",
+          "pattern": "^[01]{10}$",
+          "description": "Bitstring 10 ky tu. Vi du '1010011000'"
+        },
+        "free": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "So o trong. Phai khop voi so bit '0' trong mask."
+        }
+      }
+    },
+    "gateTrigger": {
+      "title": "GateTrigger",
+      "description": "Cam bien sieu am phat hien xe tai cong.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "present"],
+      "properties": {
+        "type": { "const": "gate_trigger" },
+        "present": { "type": "boolean" },
+        "distance_cm": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500,
+          "description": "Khoang cach do duoc tu HC-SR04 (optional, de debug)"
+        }
+      }
+    },
+    "rfid": {
+      "title": "RfidScan",
+      "description": "The RFID vua duoc quet tai cong.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "uid", "dir"],
+      "properties": {
+        "type": { "const": "rfid" },
+        "uid": {
+          "type": "string",
+          "pattern": "^([A-Fa-f0-9]{4,16})?$",
+          "description": "UID hex cua RC522 (4-16 ky tu). Chuoi rong \"\" = khong doc duoc the. So sanh case-insensitive."
+        },
+        "dir": {
+          "type": "string",
+          "enum": ["IN", "OUT"],
+          "description": "Huong quet: vao hay ra."
+        }
+      }
+    },
+    "heartbeat": {
+      "title": "H7Heartbeat",
+      "description": "Ban tin bao congs STM32H7 gui dinh ky len S3 de S3 bao lenh online.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "heartbeat" },
+        "uptime_sec": { "type": "integer", "minimum": 0 },
+        "err": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

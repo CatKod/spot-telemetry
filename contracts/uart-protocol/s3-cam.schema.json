@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spot-telemetry.dev/contracts/uart/s3-cam.schema.json",
+  "title": "S3CamMessage",
+  "description": "Khung tin nhanh giua ESP32-S3 va ESP32-CAM (UART1, 115200bps, NDJSON). S3 yeu cau chup, CAM tra ket qua OCR.",
+  "type": "object",
+  "required": ["type"],
+  "oneOf": [
+    { "$ref": "#/$defs/capture" },
+    { "$ref": "#/$defs/ocrResult" },
+    { "$ref": "#/$defs/ocrError" }
+  ],
+  "$defs": {
+    "capture": {
+      "title": "CaptureRequest",
+      "description": "S3 yeu cau CAM chup anh va OCR bien so.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "req_id"],
+      "properties": {
+        "type": { "const": "capture" },
+        "req_id": {
+          "type": "string",
+          "pattern": "^req_[A-Za-z0-9_-]{1,32}$",
+          "description": "Ma yeu cau duy nhat. CAM phai echo lai req_id trong ket qua."
+        },
+        "flash": {
+          "type": "boolean",
+          "default": false,
+          "description": "Bat den flash LED (GPIO4) khi chup neu thieu sang."
+        }
+      }
+    },
+    "ocrResult": {
+      "title": "OcrResult",
+      "description": "CAM tra ket qua doc bien so.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "req_id", "plate"],
+      "properties": {
+        "type": { "const": "ocr_result" },
+        "req_id": { "type": "string" },
+        "plate": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Bien so doc duoc, da bo dau cach. Rong = doc that bai."
+        },
+        "conf": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Do tin cay OCR (0..1)."
+        },
+        "image_b64": {
+          "type": "string",
+          "description": "Anh chup dang base64. KHONG bat buoc - uu tien gui qua MQTT bang URL Supabase Storage."
+        }
+      }
+    },
+    "ocrError": {
+      "title": "OcrError",
+      "description": "CAM bao loi: khong chup duoc, OCR that bai, hoac qua thoi gian cho.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "req_id", "error"],
+      "properties": {
+        "type": { "const": "ocr_error" },
+        "req_id": { "type": "string" },
+        "error": { "type": "string", "maxLength": 128 },
+        "timeout": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

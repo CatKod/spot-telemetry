@@ -1,18 +1,49 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spot-telemetry.dev/contracts/mqtt/gate.event.schema.json",
   "title": "GateEventPayload",
+  "description": "Payload topic {prefix}/gate/event. Retain=false, QoS 1. Publish 1 lan moi su kien xe vao/ra cong.",
   "type": "object",
+  "additionalProperties": false,
   "required": ["ts", "direction", "rfid_uid", "action_taken"],
   "properties": {
-    "ts": { "type": "integer" },
-    "direction": { "type": "string", "enum": ["IN", "OUT"] },
-    "rfid_uid": { "type": "string" },
-    "plate": { "type": ["string", "null"] },
-    "plate_confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "ts": {
+      "type": "integer",
+      "description": "Unix timestamp (giay)."
+    },
+    "direction": {
+      "type": "string",
+      "enum": ["IN", "OUT"]
+    },
+    "rfid_uid": {
+      "type": "string",
+      "pattern": "^([A-Fa-f0-9]{4,16})?$",
+      "description": "UID the RFID quet tai cong. RONG string \"\" neu khong doc duoc the (van ghi nhat ky de admin xu ly). Chuoi rong \"\" la hop le; chuoi khong rong phai la hex 4-16 ky tu, dung voi UID cua RC522."
+    },
+    "plate": {
+      "type": ["string", "null"],
+      "maxLength": 16,
+      "description": "Bien so OCR doc duoc. null = CAM that bai hoac doc mo. Khi do phai dung fallback RFID."
+    },
+    "plate_confidence": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Do tin cay OCR. Neu < 0.6 thi co the danh dau UNVERIFIED."
+    },
     "action_taken": {
       "type": "string",
-      "enum": ["OPENED_AUTO", "OPENED_ADMIN", "DENIED_FULL", "DENIED_MISMATCH"]
+      "enum": ["OPENED_AUTO", "OPENED_ADMIN", "DENIED_FULL", "DENIED_MISMATCH"],
+      "description": "Hanh dong da thuc hien tai cong. Phai khop voi check constraint trong DB (gate_events.action_taken)."
     },
-    "image_base64": { "type": ["string", "null"] }
+    "image_url": {
+      "type": ["string", "null"],
+      "description": "URL anh chup trong Supabase Storage bucket 'plate-images'. null = khong co anh."
+    },
+    "session_id": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "UUID phien gui xe lien quan (quan trong cho luu XE RA)."
+    }
   }
 }

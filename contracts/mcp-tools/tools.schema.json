@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "McpToolContracts",
+  "description": "Hop dong day du cho 5 MCP tool cua services/mcp-worker (Cloudflare Worker). inputSchema + outputSchema cho moi tool.",
+  "type": "object",
+  "required": ["tools"],
+  "properties": {
+    "tools": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": { "$ref": "#/$defs/tool" }
+    }
+  },
+  "$defs": {
+    "tool": {
+      "type": "object",
+      "required": ["name", "description", "inputSchema", "outputSchema"],
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "inputSchema": { "type": "object" },
+        "outputSchema": { "type": "object" },
+        "annotations": {
+          "type": "object",
+          "description": "Annotations MCP chuan (readOnlyHint, destructiveHint...).",
+          "properties": {
+            "readOnlyHint": { "type": "boolean" },
+            "destructiveHint": { "type": "boolean" },
+            "idempotentHint": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "slot": {
+      "type": "object",
+      "required": ["slot_number", "status", "is_locked"],
+      "properties": {
+        "slot_number": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "row_group": { "type": "integer", "enum": [1, 2] },
+        "status": { "type": "string", "enum": ["FREE", "OCCUPIED", "MAINTENANCE"] },
+        "is_locked": { "type": "boolean" },
+        "updated_at": { "type": "string" }
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": ["id", "rfid_uid", "status", "time_in"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "rfid_uid": { "type": "string" },
+        "plate_in": { "type": ["string", "null"] },
+        "plate_out": { "type": ["string", "null"] },
+        "plate_verified": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "COMPLETED", "ALERT_MISMATCH", "CANCELLED"]
+        },
+        "time_in": { "type": "string" },
+        "time_out": { "type": ["string", "null"] },
+        "fee_amount": { "type": "integer" },
+        "duration_minutes": {
+          "type": ["integer", "null"],
+          "description": "So phut da gui, tinh san o server de AI khong phai tu tinh lai."
+        }
+      }
+    },
+    "gateEvent": {
+      "type": "object",
+      "required": ["id", "direction", "action_taken", "created_at"],
+      "properties": {
+        "id": { "type": "integer" },
+        "direction": { "type": "string", "enum": ["IN", "OUT"] },
+        "rfid_uid": { "type": ["string", "null"] },
+        "detected_plate": { "type": ["string", "null"] },
+        "matched_session_id": { "type": ["string", "null"] },
+        "action_taken": {
+          "type": "string",
+          "enum": ["OPENED_AUTO", "OPENED_ADMIN", "DENIED_FULL", "DENIED_MISMATCH"]
+        },
+        "image_url": { "type": ["string", "null"] },
+        "created_at": { "type": "string" }
+      }
+    },
+    "deviceStatus": {
+      "type": "object",
+      "required": ["device_id", "is_online"],
+      "properties": {
+        "device_id": {
+          "type": "string",
+          "enum": ["esp32-s3", "stm32h7", "esp32-cam", "esp32-p4"]
+        },
+        "is_online": { "type": "boolean" },
+        "rssi": { "type": ["integer", "null"] },
+        "uptime_sec": { "type": "integer" },
+        "last_error": { "type": ["string", "null"] },
+        "last_seen": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,12 +1,35 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spot-telemetry.dev/contracts/mqtt/gate.command.schema.json",
   "title": "GateCommandPayload",
+  "description": "Payload topic {prefix}/gate/command. Retain=false, QoS 1. Server -> ESP32-S3 (Web Admin / MCP tool control_gate_servo).",
   "type": "object",
+  "additionalProperties": false,
   "required": ["command_id", "action"],
   "properties": {
-    "command_id": { "type": "string" },
-    "action": { "type": "string", "enum": ["OPEN_SERVO", "CLOSE_SERVO", "OVERRIDE_ALLOW"] },
-    "session_id": { "type": ["string", "null"] },
-    "issued_by": { "type": "string" }
+    "command_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Ma lenh duy nhat. ESP32-S3 gui lai len UART cho STM32H7 de ACK."
+    },
+    "action": {
+      "type": "string",
+      "enum": ["OPEN_SERVO", "CLOSE_SERVO", "OVERRIDE_ALLOW"]
+    },
+    "session_id": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "Phien can xac nhan (dung cho OVERRIDE_ALLOW khi bien so lech)."
+    },
+    "issued_by": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "Dinh danh nguoi/agent phat hanh lenh (uid user, 'admin-web', 'mcp-worker')."
+    },
+    "ts": {
+      "type": "integer",
+      "description": "Unix timestamp (giay) phat hanh lenh."
+    }
   }
 }

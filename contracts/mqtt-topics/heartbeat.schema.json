@@ -1,22 +1,44 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spot-telemetry.dev/contracts/mqtt/devices.heartbeat.schema.json",
   "title": "DeviceHeartbeatPayload",
+  "description": "Payload topic {prefix}/devices/heartbeat. Retain=true, QoS 0. Publish moi 10-15 giay.",
   "type": "object",
+  "additionalProperties": false,
   "required": ["ts", "gateway_rssi", "nodes"],
   "properties": {
-    "ts": { "type": "integer" },
-    "gateway_rssi": { "type": "integer" },
+    "ts": {
+      "type": "integer",
+      "description": "Unix timestamp (giay)."
+    },
+    "gateway_rssi": {
+      "type": "integer",
+      "minimum": -120,
+      "maximum": 0,
+      "description": "RSSI cua ESP32-S3 voi router Wi-Fi (dBm)."
+    },
     "nodes": {
       "type": "object",
+      "description": "Trang thai tung node. Key bat buoc dung ten trong enum device_node_id cua DB.",
       "required": ["esp32-s3", "stm32h7", "esp32-cam", "esp32-p4"],
-      "additionalProperties": {
-        "type": "object",
-        "required": ["online"],
-        "properties": {
-          "online": { "type": "boolean" },
-          "uptime_sec": { "type": "integer" },
-          "last_error": { "type": ["string", "null"] }
-        }
+      "additionalProperties": false,
+      "properties": {
+        "esp32-s3": { "$ref": "#/$defs/node" },
+        "stm32h7": { "$ref": "#/$defs/node" },
+        "esp32-cam": { "$ref": "#/$defs/node" },
+        "esp32-p4": { "$ref": "#/$defs/node" }
+      }
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["online"],
+      "properties": {
+        "online": { "type": "boolean" },
+        "uptime_sec": { "type": "integer", "minimum": 0 },
+        "last_error": { "type": ["string", "null"] }
       }
     }
   }

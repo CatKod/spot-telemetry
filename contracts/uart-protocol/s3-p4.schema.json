@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spot-telemetry.dev/contracts/uart/s3-p4.schema.json",
+  "title": "S3P4Message",
+  "description": "Khung tin nhanh giua ESP32-S3 va ESP32-P4 (UART2, 115200bps, NDJSON). S3 bom context thuc te vao chatbot offline.",
+  "type": "object",
+  "required": ["type"],
+  "oneOf": [
+    { "$ref": "#/$defs/ctx" },
+    { "$ref": "#/$defs/toolReq" },
+    { "$ref": "#/$defs/toolRes" }
+  ],
+  "$defs": {
+    "ctx": {
+      "title": "ContextInjection",
+      "description": "Chuoi JSON trang thai cuc gon, S3 gui dinh ky hoac khi co thay doi. P4 ghep vao system prompt truoc khi suy luan.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "free", "occupied", "gate"],
+      "properties": {
+        "type": { "const": "ctx" },
+        "free": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "So o trong hien tai."
+        },
+        "occupied": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "integer", "minimum": 1, "maximum": 10 },
+          "description": "Danh sach so o dang co xe."
+        },
+        "gate": {
+          "type": "string",
+          "enum": ["OPEN", "CLOSED"],
+          "description": "Trang thai thanh chan barrier."
+        },
+        "ts": { "type": "integer", "description": "Unix timestamp (giay)." },
+        "recent_in": {
+          "type": "array",
+          "maxItems": 5,
+          "description": "Vai xe vua vao, de chatbot tra loi 'toi vua gui xe luc nao'.",
+          "items": {
+            "type": "object",
+            "required": ["plate", "time_in"],
+            "properties": {
+              "plate": { "type": "string", "maxLength": 16 },
+              "time_in": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "toolReq": {
+      "title": "ToolRequest",
+      "description": "P4 can du lieu dong: model sinh tag [CMD:GET_SLOTS], code P4 bat tag va gui yeu cau nay len S3.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "tool"],
+      "properties": {
+        "type": { "const": "tool_req" },
+        "tool": {
+          "type": "string",
+          "enum": ["GET_SLOTS", "CHECK_CARD", "GET_SESSION"],
+          "description": "Ten cong cu. P4 khong duoc tu goi Supabase truc tiep - moi noi dung deu qua S3."
+        },
+        "arg": {
+          "type": ["string", "null"],
+          "description": "Doi so truy van, vi du 4 so cuoi the RFID."
+        },
+        "req_id": { "type": "string" }
+      }
+    },
+    "toolRes": {
+      "title": "ToolResponse",
+      "description": "S3 tra ket qua cong cu cho P4.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "req_id", "ok"],
+      "properties": {
+        "type": { "const": "tool_res" },
+        "req_id": { "type": "string" },
+        "ok": { "type": "boolean" },
+        "data": {
+          "type": ["object", "null"],
+          "description": "Du lieu tra ve. Shape phu thuoc vao tool."
+        }
+      }
+    }
+  }
+}
