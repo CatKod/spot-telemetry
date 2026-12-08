@@ -1,0 +1,136 @@
+# Firmware `spot-telemetry` — Bước 2 (chưa có phần cứng)
+
+Bốn node viết firmware:
+
+| Thư mục | Node | Vai tro |
+| :--- | :--- | :--- |
+| `stm32h7/` | STM32H7 | Doc 10 bo dò line IR, cam bien sieu am HC-SR04, the RFID RC522; dieu khien servo barrier + TFT 3.5"; gui frame NDJSON cho ESP32-S3 qua USART3. |
+| `esp32-s3-gateway/` | ESP32-S3 | MQTT Gateway trung tam. 3 UART (UART0↔H7, UART1↔CAM, UART2↔P4), MQTT client, quyet dinh mo/deny cong, phat `gate/event` + `slots/state` + `devices/heartbeat`. |
+| `esp32-cam/` | ESP32-CAM | Chup anh + OCR bien so, tra `ocr_result` / `ocr_error` cho S3. |
+| `esp32-p4-chatbot/` | ESP32-P4 | Chatbot offline `cactus`. Nhan `ctx` tu S3, sinh phan hoi, goi tool qua `tool_req`/`tool_res`. |
+
+## Kien truc trong repo nay
+
+```
+firmware/
+├── stm32h7/Core/Inc/       header logic thuan C (parking_core.h, uart_ndjson.h)
+├── stm32h7/Core/Src/       logic thuan C (parking_core.c, uart_ndjson.c)
+├── esp32-s3-gateway/main/  logic thuan C (gateway_core)
+├── esp32-cam/main/         logic thuan C (cam_core)
+├── esp32-p4-chatbot/main/  logic thuan C (chatbot_core)
+├── esp32-s3-gateway/main/uart_ndjson.*  (ban sao cho firmware S3)
+└── test/                  unit test host cho CAM + P4
+```
+
+**Tach `core/` (logic) va `port/` (HAL)** la chu dich:
+`core/` khong include mot header nao cua STM32 hay ESP-IDF, nen chay
+unit test ngay tren may dev. Phan I/O that (DMA, SPI, I2C camera, MQTT TLS)
+nam o `port/` va **chua duoc viet** — xem phan "Viec con lai".
+
+## Chay unit test (khong can board)
+
+```bash
+pnpm test:firmware
+# hoac
+node tools/test-firmware.mjs
+```
+
+Ket qua hien tai:
+
+| Suite | Test |
+| :--- | ---: |
+| `stm32h7_core` | 86 |
+| `esp32_s3_gateway` | 58 |
+| `esp32_cam_p4` | 36 |
+
+Bien moi truong: `CC` de doi compiler (`gcc` mac dinh). Script can `gcc` hoac
+`clang` co san.
+
+## Kiem tra contract
+
+Moi frame NDJSON sinh ra deu dung shape trong `contracts/uart-protocol/`.
+Kiem tra nhanh:
+
+```bash
+python tools/uart-mock/uart_mock.py --all-pairs --scenario normal
+```
+
+Script nay chay 5 kich ban (`normal`, `full`, `mismatch`, `camera_timeout`,
+`no_vehicle`) va validate moi frame bang JSON Schema that tu `contracts/`.
+
+## Phan CANH PHAN CUNG — xac minh khi co board
+
+Moi muc duoi day **chua duoc chay tren phan cung that**. Khi co board, chay
+theo checklist `docs/hardware-bringup-checklist.md`.
+
+### 1. STM32H7
+
+- [ ] Cross-compile bang `arm-none-eabi-gcc` + CMake (ARM GCC 13+, `cmake` + `ninja`).
+      Hien tai chi co host GCC, chua co toolchain ARM tren may.
+- [ ] `flash` + `reset` board, doc log qua USB-UART (115200, 8N1).
+- [ ] Doc 10 kenhah IR (`PE0..PE9`) voi bo dong line that:
+      - [ ] Dat xe vao o 1 -> `mask` phai co bit 0 = `'1'`.
+      - [ ] Dat xe vao o 10 -> bit 9 = `'1'`.
+      - [ ] `free` phai bang so bit `'0'`.
+- [ ] HC-SR04: do khoang cach `distance_cm` bang that (dung thuoc ke 30 cm,
+      60 cm, 100 cm) va so sanh gia tri bao cao.
+- [ ] RC522: quet the that -> `uid` phai la hex 4–16 ky tu, khop `rfid_cards`
+      trong DB (`A1B2C3D4`, `B2C3D4E5`, `DEADBEEF`).
+- [ ] Servo barrier: lenh `servo: OPEN` / `CLOSE` phai mo/dong that; kiem tra
+      `hold_ms` co giu barrier mo du lieu chong kep.
+- [ ] TFT 3.5": hien thi `tft_msg` + `tft_color` dung voi lenh nhan tu S3.
+- [ ] UART3 voi S3: khong co frame nao sai (bo qua CRC — NDJSON khong co CRC).
+
+### 2. ESP32-S3 (Gateway)
+
+- [ ] Build voi ESP-IDF, nạp qua USB Serial/JTAG
+      (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`).
+- [ ] Kết nối MQTT broker that (khac port local), xac nhan:
+      - [ ] `spot-telemetry/slots/state` (retain, QoS 1) — payload 10 o, `free_count` khop.
+      - [ ] `spot-telemetry/gate/event` — `rfid_uid` hex hoac `""`, `action_taken`
+            thuoc enum `OPENED_AUTO | OPENED_ADMIN | DENIED_FULL | DENIED_MISMATCH`.
+      - [ ] `spot-telemetry/devices/heartbeat` — 4 node, `gateway_rssi` hop le.
+- [ ] Subscribe `spot-telemetry/gate/command`:
+      - [ ] `OPEN_SERVO` / `CLOSE_SERVO` / `OVERRIDE_ALLOW` deu den dung UART3.
+- [ ] 3 UART khong chay nham nhau (UART0↔H7, UART1↔CAM, UART2↔P4) — phai kiem tra
+      bang logic tuong doi, vi 2 loi se ra cung mot frame.
+- [ ] Cong MQTT that (TLS) — hien tai chi chay chua co TLS.
+
+### 3. ESP32-CAM
+
+- [ ] Chup anh that va doc bien so that (in ra giay, chup ngoai).
+- [ ] Do chinh xac OCR: `conf` phai phan bi duoc > 0.6 va < 0.6 tren anh that.
+- [ ] Upload anh len Supabase Storage bucket `plate-images` -> `image_url` trong
+      `gate_event` phai tro toi file that.
+- [ ] Timeout: ngat camera khi dang xu ly -> phai gui `ocr_error` voi
+      `timeout: true` trong `CAM_TIMEOUT_MS`.
+- [ ] `req_id` echo dung trong moi cau tra loi (khop `req_id` S3 gui).
+
+### 4. ESP32-P4
+
+- [ ] Nap model `cactus` (~28–50 MB) vao Flash/PSRAM.
+- [ ] `ctx` tu S3 duoc ghep vao system prompt — hoi "con bao o trong?" va kiem
+      tra so o khop thuc te.
+- [ ] Model sinh `[CMD:GET_SLOTS]` -> P4 phai gui `tool_req` len S3 va nhan
+      `tool_res` -> gan ket qua vao phan hoi.
+- [ ] P4 **khong** duoc goi Supabase truc tiep (kiem tra bang cach tat
+      internet rieng cho P4).
+
+### 5. End-to-end (Bucoc 4)
+
+- [ ] Xe that quet the -> CAM chup -> S3 quyet dinh -> servo mo -> DB co session
+      `ACTIVE` -> Web Admin hien thi dung.
+- [ ] Bai day 10/10 -> cong khong mo cho xe vao, `gate_events.action_taken = 'DENIED_FULL'`.
+- [ ] Lech bien so > 1 ky tu -> cong khong mo, session `ALERT_MISMATCH`,
+      hang doi fallback tren Web Admin.
+- [ ] The Master -> cong mo du bai day.
+
+## Viec con lai (khong lam duoc o Bước 2)
+
+1. **Viet `port/` cho tung node** — HAL that cho STM32H7 (GPIO/ADC/TIM/SPI/USART/DMA)
+   va ESP-IDF cho S3/CAM/P4. Can toolchain ARM + ESP-IDF.
+2. **Build system** — `CMakeLists.txt` cho STM32H7 (HAL Cube + FreeRTOS) va
+   `CMakeLists.txt`/Kconfig cho ESP-IDF.
+3. **MQTT TLS + WiFi** tren S3.
+4. **OCR that tren ESP32-CAM** — ESP-DL hoac TensorFlow Lite Micro.
+5. **Model `cactus`** cho P4 + co su bien dich offline.
