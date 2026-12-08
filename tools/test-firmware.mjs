@@ -11,7 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -65,6 +65,29 @@ const SUITES = [
 
 let failed = false;
 
+/**
+ * gcc/clang gan nhu luon can thu muc `bin` cua chinh no trong `PATH` de tim
+ * `cc1`, `as`, `collect2`. Tren Windows nguoi dung hay dat `CC` tro thang toi
+ * `...\mingw64\bin\gcc.exe` vi gcc khong co san trong `PATH` — khi do goi
+ * dung duong dan van that bai. Them thu muc chua compiler vao `PATH` cua tien
+ * trinh con de ca hai cach deu chay duoc.
+ */
+function compilerEnv(cc) {
+  const env = { ...process.env };
+  if (!cc.includes('/') && !cc.includes('\\')) return env;
+
+  const dir = dirname(cc);
+  if (!existsSync(dir)) return env;
+
+  const key = process.platform === 'win32' ? 'Path' : 'PATH';
+  const current = env[key] ?? env.PATH ?? '';
+  env[key] = current ? `${dir}${delimiter}${current}` : dir;
+  if (key === 'Path') env.PATH = env[key];
+  return env;
+}
+
+const CHILD_ENV = compilerEnv(CC);
+
 for (const suite of SUITES) {
   console.log(`=== ${suite.name} ===`);
   const binary = join(OUT_DIR, suite.name + (process.platform === 'win32' ? '.exe' : ''));
@@ -77,16 +100,32 @@ for (const suite of SUITES) {
   ];
 
   try {
-    execFileSync(CC, args, { stdio: 'inherit' });
-  } catch {
-    console.log(`[FAIL] ${suite.name}: build error`);
+    execFileSync(CC, args, { stdio: 'inherit', env: CHILD_ENV });
+  } catch (err) {
+    // Phan biet "khong tim thay compiler" voi "bien dich loi". Truoc day ca hai
+    // deu in cung mot dong "[FAIL] build error", nen khi may thieu gcc tren PATH
+    // bao loi trong nhu mot loi source C va rat kho lan ra nguyen nhan that.
+    const code = err?.code;
+    if (code === 'ENOENT') {
+      console.log(
+        `[FAIL] ${suite.name}: khong tim thay compiler "${CC}". ` +
+          'Cai gcc/clang hoac dat bien moi truong CC tro toi duong dan day du.'
+      );
+    } else {
+      // stdio 'inherit' => chan doan cua compiler da in thang ra terminal o tren.
+      // Khong lap lai command line (dai va khong giup gi), chi noi suite nao hong.
+      console.log(`[FAIL] ${suite.name}: bien dich loi (xem chan doan cua compiler o tren).`);
+    }
     failed = true;
     continue;
   }
 
   try {
-    execFileSync(binary, { stdio: 'inherit' });
+    execFileSync(binary, { stdio: 'inherit', env: CHILD_ENV });
   } catch {
+    // stdio 'inherit' nghia la test binary da tu in ra cac dong fail cua no;
+    // dong duoi day chi de noi ro suite nao tra exit code khac 0.
+    console.log(`[FAIL] ${suite.name}: co test that bai (xem cac dong [FAIL] o tren).`);
     failed = true;
   }
   console.log();

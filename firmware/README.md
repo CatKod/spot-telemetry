@@ -46,7 +46,10 @@ Ket qua hien tai:
 | `esp32_cam_p4` | 47 |
 
 Bien moi truong: `CC` de doi compiler (`gcc` mac dinh). Script can `gcc` hoac
-`clang` co san.
+`clang` co san. Tren Windows, `gcc` thuong khong nam san trong `PATH` — khi do
+chay `CC="C:\msys64\mingw64\bin\gcc.exe" pnpm test:firmware` (hoac them thu muc
+`bin` cua MinGW vao `PATH`). Neu thieu compiler, script bao ro
+`khong tim thay compiler` thay vi chi noi `build error`.
 
 ## Kiem tra contract
 
