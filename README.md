@@ -2,7 +2,7 @@
 
 > **Hệ thống Bãi Đỗ Xe Thông Minh** — mô hình đồ án môn học, 10 chỗ đỗ, 4 MCU, MQTT, Supabase, MCP Server (Cloudflare), Web & Mobile.
 
-Repo hiện tại đã hoàn tất **Bước 1 (chốt nền `contracts/`)** và **Bước 2 (Core)** + **Bước 3 (Client)** — schema SQL + RLS + storage + realtime, JSON Schema cho UART/MQTT, TS types sinh từ DB, logic ứng dụng cho cả 4 MCU (180 test C), `mqtt-bridge`, `mcp-worker`, và 3 client app (`web-user`, `web-admin`, `mobile`). Phần còn lại là **Bước 4 — ghép phần cứng thật**.
+Repo hiện tại đã hoàn tất **Bước 1 (chốt nền `contracts/`)** và **Bước 2 (Core)** + **Bước 3 (Client)** — schema SQL + RLS + storage + realtime, JSON Schema cho UART/MQTT, TS types sinh từ DB, logic ứng dụng cho cả 4 MCU (284 test C), `mqtt-bridge`, `mcp-worker`, và 3 client app (`web-user`, `web-admin`, `mobile`). Phần còn lại là **Bước 4 — ghép phần cứng thật**.
 
 ---
 
@@ -45,7 +45,7 @@ flowchart LR
 
 | MCU | Ngoại vi chính | Nhiệm vụ |
 | :--- | :--- | :--- |
-| **STM32H7** (không Wi-Fi) | 10 GPIO IR, siêu âm (TIM2 IC), RFID (SPI1), TFT 3.5" (SPI2), Servo (TIM3 CH1), UART3 | Bộ điều phối I/O thời gian thực: đọc cảm biến, debounce, điều khiển barrier, hiển thị TFT |
+| **STM32H7** (không Wi-Fi) | 10 GPIO IR, siêu âm (TIM2 IC), RFID (SPI1), TFT 3.5" (SPI2), Servo (TIM3 CH1), USART1 | Bộ điều phối I/O thời gian thực: đọc cảm biến, debounce, điều khiển barrier, hiển thị TFT |
 | **ESP32-CAM** | Camera, UART | Edge AI: chụp & OCR biển số khi được trigger |
 | **ESP32-S3** | Wi-Fi, 3 cổng UART | MQTT Gateway trung tâm: gom dữ liệu, publish JSON, nhận lệnh từ server |
 | **ESP32-P4** (rev 1.0) | MIPI-DSI 2.7", UART | Embedded chatbot offline (model ~28–50MB), nhận context thực tế qua UART |
@@ -118,12 +118,12 @@ spot-telemetry/
 | `packages/shared-types` | ✅ Interface DB + wire types (MQTT payload, UART frame) |
 | `packages/parking-utils` | ✅ `normalizePlate`, `levenshteinDistance`, `isPlateFuzzyMatch`, `matchPlate`, `calculateFee` |
 | `packages/supabase-client` | ✅ Client factory (browser/server) + query helpers + realtime subscription |
-| `firmware/stm32h7` | ✅ `parking_core.c` (IR 10 ô, siêu âm, RFID, servo state) + `uart_ndjson.c` |
+| `firmware/stm32h7` | ✅ `parking_core.c` + `uart_ndjson.c` + **`port/` HAL thật**: `slot_io`, `ultrasonic`, `rc522`, `servo`, `tft_st7796`, `uart_link`, `app` — build ra `.elf` 70 660 B text |
 | Pinout & nối dây | ✅ `docs/pinout-diagram.md` + `.ioc` khớp |
 | Verify tự động | ✅ `pnpm contracts:check` — validate schema + apply SQL 2 lần vào Postgres thật |
 | `firmware/esp32-s3-gateway` | ✅ `gateway_core.c` (quyết định cổng, fuzzy match biển số, framing servo) |
-| `firmware/esp32-cam` | ✅ `cam_core.c` — yêu cầu chụp & kết quả OCR |
-| `firmware/esp32-p4-chatbot` | ✅ `chatbot_core.c` — context & tool_req / tool_res |
+| `firmware/esp32-cam` | ✅ `cam_core.c` + app ESP-IDF: `cam_link` (UART1 + ESP-NOW), `cam_port_capture` (`esp32-camera`), `cam_port_ocr` (**stub có chủ đích**) |
+| `firmware/esp32-p4-chatbot` | ✅ `chatbot_core` + `chatbot_intent`/`reply`/`parse` (chatbot luật tiếng Việt) + **`port_display`/`ui_p4`** cho màn 2.8" MIPI-DSI ST7701S |
 | `services/mqtt-bridge` | ✅ MQTT ↔ Supabase: upsert slot, tạo/đóng session, ghi `gate_events`, heartbeat |
 | `services/mcp-worker` | ✅ Cloudflare Worker MCP — 5 tool theo `contracts/mcp-tools/tools.json` |
 | `apps/web-user` | ✅ Vite + React 19 — bản đồ 10 ô, tra cứu biển số / RFID, realtime |
@@ -132,15 +132,17 @@ spot-telemetry/
 | `tools/mqtt-simulator` | ✅ Giả lập ESP32-S3 (PRNG có seed) |
 | `tools/uart-mock` | ✅ Mock Python cho 3 nhánh UART NDJSON, 5 kịch bản |
 | `tools/test-utils` | ✅ Broker aedes + mock PostgREST chạy in-process cho test |
-| Test | ✅ 46 test Node + 180 test C (host GCC) + `contracts:check` |
+| Test | ✅ 46 test Node + 284 test C (host GCC) + `contracts:check` |
 
 ### Chưa có gì (cần làm)
 
 - **Bước 4 — tích hợp phần cứng thật**: nối UART thật, flash ESP-IDF, chạy end-to-end
   Siêu âm → CAM → RFID → MQTT → Supabase → Web/App.
   Checklist: [`docs/hardware-bringup-checklist.md`](./docs/hardware-bringup-checklist.md).
-- Driver HAL cụ thể cho từng board (GPIO/IR debounce, siêu âm TIM capture, RFID RC522 SPI,
-  TFT ILI9488 SPI2) — hiện mới có core logic portable, chưa gắn HAL.
+- **Engine OCR thật** cho `esp32-cam`: hiện `cam_port_ocr_read()` trả `false` có chủ
+  đích, mỗi `capture` sinh `ocr_error` và S3 rơi vào fallback RFID.
+- **Cảm ứng CST826** cho màn P4: chưa có bản đồ chân I2C trên board, và chưa có
+  component chính thức trong `esp-bsp`.
 - AI Agent client dùng `services/mcp-worker` (chưa có trong repo).
 - CI/CD, lint config.
 
@@ -197,7 +199,7 @@ Enum: `slot_status`, `session_status`, `gate_direction`, `device_node_id`.
 | RFID RC522 (SPI1) | `PA5` SCK · `PA6` MISO · `PA7` MOSI · `PA4` CS · `PB0` RST |
 | Servo (TIM3_CH1, 50Hz) | `PC6` (AF2) |
 | TFT 3.5" (SPI2) | `PB13` SCK · `PB14` MISO · `PB15` MOSI · `PB12` CS · `PD8` DC · `PD9` RST · `PD10` BL |
-| UART ↔ ESP32-S3 | `PB10` TX · `PB11` RX (USART3, 115200) |
+| UART ↔ ESP32-S3 | `PA9` TX · `PA10` RX (USART1, 115200) — `PB10`/`PB11` nay la `I2C2` cho cảm ứng CTP |
 
 | ESP32-S3 | Chân |
 | :--- | :--- |
@@ -232,7 +234,7 @@ pnpm build            # build tất cả package có script "build"
 pnpm typecheck        # typecheck các package TS
 pnpm lint
 pnpm test             # test Node (46 test) — bridge, mcp-worker, simulator, utils, web-admin
-pnpm test:firmware    # test C trên host GCC (180 assertion)
+pnpm test:firmware    # test C trên host GCC (284 assertion)
 pnpm sim:mqtt         # chạy MQTT simulator (giả lập ESP32-S3)
 pnpm bridge           # chạy mqtt-bridge
 pnpm web:user         # dev server web-user

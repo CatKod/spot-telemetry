@@ -1,10 +1,10 @@
-# Firmware `spot-telemetry` — Bước 2 (chưa có phần cứng)
+# Firmware `spot-telemetry` — 4 node, build thật
 
 Bốn node viết firmware:
 
 | Thư mục | Node | Vai tro |
 | :--- | :--- | :--- |
-| `stm32h7/` | STM32H7 | Doc 10 bo dò line IR, cam bien sieu am HC-SR04, the RFID RC522; dieu khien servo barrier + TFT 3.5"; gui frame NDJSON cho ESP32-S3 qua USART3. |
+| `stm32h7/` | STM32H7 | Doc 10 bo dò line IR, cam bien sieu am HC-SR04, the RFID RC522; dieu khien servo barrier + TFT 3.5"; gui frame NDJSON cho ESP32-S3 qua USART1 (`PA9`/`PA10`). |
 | `esp32-s3-gateway/` | ESP32-S3 | MQTT Gateway trung tam. 3 UART (UART0↔H7, UART1↔CAM, UART2↔P4), MQTT client, quyet dinh mo/deny cong, phat `gate/event` + `slots/state` + `devices/heartbeat`. |
 | `esp32-cam/` | ESP32-CAM | Chup anh + OCR bien so, tra `ocr_result` / `ocr_error` cho S3. OCR engine hien la stub co y thuc (xem MODULE.md). |
 | `esp32-p4-chatbot/` | ESP32-P4 | Chatbot offline bang luat (khong LLM — `cactus` khong co build cho ESP32). Nhan `ctx` tu S3, goi tool qua `tool_req`/`tool_res`. |
@@ -41,7 +41,8 @@ Ket qua hien tai:
 | :--- | ---: |
 | `stm32h7_core` | 86 |
 | `esp32_s3_gateway` | 58 |
-| `esp32_cam_p4` | 36 |
+| `esp32_p4_chat` | 93 |
+| `esp32_cam_p4` | 47 |
 
 Bien moi truong: `CC` de doi compiler (`gcc` mac dinh). Script can `gcc` hoac
 `clang` co san.
@@ -66,9 +67,9 @@ theo checklist `docs/hardware-bringup-checklist.md`.
 ### 1. STM32H7
 
 - [ ] Cross-compile bang `arm-none-eabi-gcc` + CMake (ARM GCC 13+, `cmake` + `ninja`).
-      Hien tai chi co host GCC, chua co toolchain ARM tren may.
+      Toolchain: `D:\ST\STM32CubeCLT_1.22.0\GNU-tools-for-STM32\bin`. Build da PASS (`cmake --build --preset Debug` -> 70 660 B text / 6 856 B bss).
 - [ ] `flash` + `reset` board, doc log qua USB-UART (115200, 8N1).
-- [ ] Doc 10 kenhah IR (`PE0..PE9`) voi bo dong line that:
+- [ ] Doc 10 kenhah IR (`PG14 PG12 PG10 PD7 PD5` cho o 1..5, `PG15 PG13 PG11 PG9 PD6` cho o 6..10) voi bo dong line that:
       - [ ] Dat xe vao o 1 -> `mask` phai co bit 0 = `'1'`.
       - [ ] Dat xe vao o 10 -> bit 9 = `'1'`.
       - [ ] `free` phai bang so bit `'0'`.
@@ -79,7 +80,7 @@ theo checklist `docs/hardware-bringup-checklist.md`.
 - [ ] Servo barrier: lenh `servo: OPEN` / `CLOSE` phai mo/dong that; kiem tra
       `hold_ms` co giu barrier mo du lieu chong kep.
 - [ ] TFT 3.5": hien thi `tft_msg` + `tft_color` dung voi lenh nhan tu S3.
-- [ ] UART3 voi S3: khong co frame nao sai (bo qua CRC — NDJSON khong co CRC).
+- [ ] USART1 voi S3: khong co frame nao sai (bo qua CRC — NDJSON khong co CRC).
 
 ### 2. ESP32-S3 (Gateway)
 
@@ -91,7 +92,7 @@ theo checklist `docs/hardware-bringup-checklist.md`.
             thuoc enum `OPENED_AUTO | OPENED_ADMIN | DENIED_FULL | DENIED_MISMATCH`.
       - [ ] `spot-telemetry/devices/heartbeat` — 4 node, `gateway_rssi` hop le.
 - [ ] Subscribe `spot-telemetry/gate/command`:
-      - [ ] `OPEN_SERVO` / `CLOSE_SERVO` / `OVERRIDE_ALLOW` deu den dung UART3.
+      - [ ] `OPEN_SERVO` / `CLOSE_SERVO` / `OVERRIDE_ALLOW` deu den dung USART1 cua H7.
 - [ ] 3 UART khong chay nham nhau (UART0↔H7, UART1↔CAM, UART2↔P4) — phai kiem tra
       bang logic tuong doi, vi 2 loi se ra cung mot frame.
 - [ ] Cong MQTT that (TLS) — hien tai chi chay chua co TLS.
@@ -129,10 +130,8 @@ theo checklist `docs/hardware-bringup-checklist.md`.
 
 ## Viec con lai
 
-1. **Viet `port/` cho STM32H7** — HAL that (GPIO/ADC/TIM/SPI/USART/DMA). Can
-   toolchain ARM. *S3, CAM, P4 da co build ESP-IDF that.*
-2. **Build system STM32H7** — `CMakeLists.txt` (HAL Cube + FreeRTOS). *Ba node
-   ESP32 da co `CMakeLists.txt` + Kconfig.*
+1. ~~Viet `port/` cho STM32H7~~ — **da xong**: `slot_io`, `ultrasonic`, `rc522`, `servo`, `tft_st7796`, `uart_link`, `app`.
+2. ~~Build system STM32H7~~ — **da xong**: `CMakeLists.txt` + `CMakePresets.json`, build ra `.elf` 70 660 B text.
 3. **MQTT TLS + WiFi** tren S3.
 4. **OCR that tren ESP32-CAM** — chua co engine nao cho ESP32 classic; hien
    `cam_port_ocr_read` tra false va sinh `ocr_error` (fallback RFID).

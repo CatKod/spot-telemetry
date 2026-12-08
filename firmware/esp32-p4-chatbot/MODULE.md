@@ -37,7 +37,9 @@ thẻ, trả lời bằng template từ dữ liệu thật. Không hallucination
 | `main/chatbot_parse.c` | Parse `ctx` và `tool_res` (kể cả JSON lồng nhau). **Test host.** |
 | `main/chatbot_link.c` | UART2 (GPIO32 TX / GPIO33 RX) tới ESP32-S3 @115200. |
 | `main/chatbot_console.c` | Nhập câu hỏi qua USB-Serial-JTAG (thay cho bàn phím cảm ứng khi UI chưa xong). |
-| `main/app_p4.c` | Vòng lặp: câu hỏi → ý định → tool (nếu cần) → trả lời. |
+| `main/app_p4.c` | Vòng lặp: câu hỏi → ý định → tool (nếu cần) → trả lời + vẽ lên màn hình. |
+| `main/port_display.c` | **MIPI-DSI + LVGL 9.2.2**: LDO 3 @2500 mV, 1 lane 500 Mbps, DPI 16 MHz, 480x640 RGB888, DMA2D. |
+| `main/ui_p4.c` | Bảng 10 ô đỗ (cập nhật từ `ctx`) + khung chat cuộn được. |
 
 ## Ý định hỗ trợ
 
@@ -60,7 +62,7 @@ idf -C firmware/esp32-p4-chatbot set-target esp32p4
 idf -C firmware/esp32-p4-chatbot build
 ```
 
-Kết quả: `build/esp32-p4-chatbot.bin` ~245 KB, 97% partition trống.
+Kết quả: `build/esp32-p4-chatbot.bin` 543 792 B (0x84c30), 93% partition trống — đã gồm LVGL + driver ST7701S.
 
 ## Ràng buộc rev 1.0 (quan trọng)
 
@@ -77,14 +79,15 @@ binary sẽ **từ chối boot** trên board rev 1.0. Đã có sẵn trong `sdkc
 
 ## Chưa làm
 
-- **Màn hình MIPI-DSI (ST7701S 480×640 1 lane, cảm ứng CST826):** chưa khởi tạo.
-  Cần `espressif/esp_lcd_st7701` với cấu hình **tự viết** (`num_data_lanes = 1`,
-  `480×640`, `init_cmds` từ nhà cung cấp tấm nền) — macro mặc định của component
-  là 2 lane 480×360 nên copy nguyên sẽ không lên hình. Xem `.work/research-p4-runtime.md` Q4.
+- ~~**Màn hình MIPI-DSI**~~ — **đã xong** `port_display.c`: dùng
+  `espressif/esp_lcd_st7701` v1.1.5 với cấu hình tự viết (`num_data_lanes = 1`,
+  480×640 RGB888, DPI 16 MHz, `init_cmds` của tấm nền). Thông số chép từ project
+  đã chạy thật `D:\Esp32_Project\mipi_dsi` trên cùng board. **Chưa nhìn thấy hình
+  thật** — mới chỉ build + link.
 - **Cảm ứng CST826:** chưa có component chính thức trong `esp-bsp`; cần thử
-  `esp_lcd_touch_cst816s` hoặc driver riêng.
-- **Giao diện chat:** hiện nhập qua USB-Serial-JTAG. Khi có LVGL, thay
-  `chat_console_poll()` bằng callback UI — phần còn lại không đổi.
+  `esp_lcd_touch_cst816s` hoặc driver riêng. Hiện UI chưa nhận chạm.
+- **Nhập liệu:** vẫn qua USB-Serial-JTAG (`chat_console_poll()`), không phải bàn
+  phím cảm ứng. Khi có touch, thay bằng callback UI — phần còn lại không đổi.
 - **Chưa nạp lên board nào.** Toàn bộ kiểm chứng là build + test host.
 
 ## Test
