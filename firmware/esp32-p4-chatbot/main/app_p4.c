@@ -28,6 +28,8 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "port_display.h"
+#include "ui_p4.h"
 
 static const char *TAG = "app_p4";
 
@@ -40,8 +42,11 @@ static bool s_has_ctx;
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
-static void show(const char *text) {
-    /* Khi co LVGL: doi thanh goi UI o day, phan con lai khong doi. */
+static void show(const char *question, const char *text) {
+    /* Man hinh co the khong khoi tao duoc — console van la kenh du phong. */
+    ui_p4_add_exchange(question, text);
+    p4_display_refresh_now();
+
     ESP_LOGI(TAG, "TRA LOI: %s", text);
     printf("\n[P4] %s\n> ", text);
     fflush(stdout);
@@ -70,6 +75,7 @@ static bool drain_link(char *tool_req_id, bool *tool_ok, char *tool_data, size_t
         if (strcmp(type, "ctx") == 0) {
             if (chat_parse_ctx(line, &s_ctx)) {
                 s_has_ctx = true;
+                ui_p4_update_slots(&s_ctx);
             }
         } else if (strcmp(type, "tool_res") == 0) {
             if (tool_req_id == NULL || tool_ok == NULL || tool_data == NULL) {
@@ -98,7 +104,7 @@ static void handle_question(const char *text) {
     chat_build_reply(&query, s_has_ctx ? &s_ctx : NULL, &reply);
 
     if (reply.action == CHAT_ACTION_REPLY || reply.action == CHAT_ACTION_REFUSE) {
-        show(reply.reply);
+        show(text, reply.reply);
         return;
     }
 
@@ -106,7 +112,7 @@ static void handle_question(const char *text) {
     char req_id[P4_MAX_REQ_ID];
     chat_link_next_req_id(req_id, sizeof(req_id));
     if (!chat_link_send_tool_req(reply.tool, reply.arg, req_id)) {
-        show("Toi khong gui duoc yeu cau toi bo dieu khien. Ban thu lai sau.");
+        show(text, "Toi khong gui duoc yeu cau toi bo dieu khien. Ban thu lai sau.");
         return;
     }
 
@@ -130,12 +136,12 @@ static void handle_question(const char *text) {
     }
 
     if (!got) {
-        show("Bo dieu khien khong tra loi kip. Ban thu lai sau it giay.");
+        show(text, "Bo dieu khien khong tra loi kip. Ban thu lai sau it giay.");
         return;
     }
 
     chat_build_reply_with_tool(&query, s_has_ctx ? &s_ctx : NULL, got_ok, tool_data, &reply);
-    show(reply.reply);
+    show(text, reply.reply);
 }
 
 void app_p4_run(void) {

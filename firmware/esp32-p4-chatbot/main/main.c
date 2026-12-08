@@ -14,6 +14,8 @@
 #include "app_p4.h"
 #include "chatbot_console.h"
 #include "chatbot_link.h"
+#include "port_display.h"
+#include "ui_p4.h"
 
 static const char *TAG = "main";
 
@@ -33,6 +35,18 @@ void app_main(void) {
     }
     if (!chat_console_init()) {
         ESP_LOGW(TAG, "khong mo duoc console nhap lieu");
+    }
+
+    /*
+     * Man hinh la phu tro: hong man hinh thi chatbot van phai chay qua console.
+     * Khong dung ESP_ERROR_CHECK o day la co chu dich.
+     */
+    if (p4_display_init()) {
+        ui_p4_create();
+        ui_p4_add_system_line(
+            "Chao ban. Hoi: con may cho trong / o nao dang trong / xe cua toi o dau.");
+    } else {
+        ESP_LOGW(TAG, "khong khoi tao duoc man hinh MIPI-DSI, chi dung console");
     }
 
     app_p4_run();
