@@ -70,6 +70,17 @@ static void make_cmd_id(char *out, size_t out_len) {
     (void)snprintf(out, out_len, "c%08lx", (unsigned long)esp_random());
 }
 
+/**
+ * Sinh req_id cho frame `capture`.
+ *
+ * Contract s3-cam bat buoc `^req_[A-Za-z0-9_-]{1,32}$` nen phai co tien to
+ * `req_`; khong dung chung duoc voi `make_cmd_id` (cmd_id cua s3-to-h7 khong
+ * rang buoc tien to).
+ */
+static void make_req_id(char *out, size_t out_len) {
+    (void)snprintf(out, out_len, "req_%08lx", (unsigned long)esp_random());
+}
+
 static void send_servo_cmd(const char *servo, const char *msg, const char *color,
                            bool has_hold, long hold_ms) {
     char cmd_id[40];
@@ -213,7 +224,7 @@ static void handle_h7_frame(const ndjson_frame_t *frame) {
              * nhat la vao); ket qua OCR sau do moi quyet dinh that.
              */
             char req_id[40];
-            make_cmd_id(req_id, sizeof(req_id));
+            make_req_id(req_id, sizeof(req_id));
             if (port_link_cam_request_capture(req_id, true)) {
                 (void)snprintf(s_pending_req, sizeof(s_pending_req), "%s", req_id);
                 (void)snprintf(s_pending_dir, sizeof(s_pending_dir), "%s", "IN");
