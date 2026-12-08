@@ -43,8 +43,23 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 )
 
 # Add sources to executable
+#
+# These are user code, so they live here rather than in the CubeMX-generated
+# `cmake/stm32cubemx/CMakeLists.txt` (which is overwritten on every regen).
+#
+# Two groups:
+#   Core/Src/*.c   portable logic (parking_core, uart_ndjson) + HAL ports.
+#   Core/Src/app.c the application loop that wires them together.
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user sources here
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/app.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/parking_core.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/uart_ndjson.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/slot_io.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ultrasonic.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/rc522.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/servo.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/tft_st7796.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/uart_link.c
 )
 
 # Add include paths

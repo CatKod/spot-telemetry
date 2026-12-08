@@ -1,0 +1,60 @@
+/**
+ * @file slot_io.h
+ * @brief Doc 10 cam bien IR thanh 1 mask — lop port HAL cho STM32H7.
+ *
+ * Mapping chan theo `docs/pinout-diagram.md` va `stm32h7.ioc`, gom theo dung
+ * header vat ly de cam 2 giac Dupont 5-pin lien:
+ *
+ *   Bo 1 (o 1-5):  PG14(o1) PG12(o2) PG10(o3) PD7(o4) PD5(o5)
+ *   Bo 2 (o 6-10): PG15(o6) PG13(o7) PG11(o8) PG9(o9) PD6(o10)
+ *
+ * Cam bien do line thuong xuat muc THAP khi co vat can. Mot so module lai xuat
+ * muc CAO, nen chieu duoc chon bang SLOT_IO_ACTIVE_LOW de chi phai sua 1 cho.
+ */
+#ifndef SLOT_IO_H
+#define SLOT_IO_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "parking_core.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * 1 = cam bien keo xuong thap khi co xe.
+ * Doi thanh 0 neu bo cam bien cua ban xuat muc cao khi co vat can.
+ */
+#ifndef SLOT_IO_ACTIVE_LOW
+#define SLOT_IO_ACTIVE_LOW 1
+#endif
+
+/** Doc trang thai 10 cam bien va ghi vao `state`. */
+void slot_io_read(parking_state_t *state);
+
+/**
+ * Doc nhanh thanh mask 10 ky tu '0'/'1'.
+ * @param out  Buffer >= 11 byte.
+ */
+void slot_io_mask(char *out, size_t out_len);
+
+/**
+ * Ban do chan cho tung o (1..10) — dung cho test va cho chan doan tren man hinh.
+ * Tra ve GPIO port + pin, hoac NULL neu o ngoai 1..10.
+ */
+typedef struct {
+    void *port;
+    uint16_t pin;
+} slot_pin_t;
+
+/** Lay chan cua o `slot` (1..10). Tra ve false neu slot ngoai mien. */
+bool slot_io_pin(int slot, slot_pin_t *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SLOT_IO_H */
