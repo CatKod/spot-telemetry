@@ -61,6 +61,41 @@ export async function loadMobileDashboard(): Promise<MobileDashboardData> {
   return { overview, sessions, events };
 }
 
+export interface LookupResult {
+  sessions: ParkingSession[];
+  /** Chuoi thong bao loi de hien thi cho nguoi dung. */
+  error: string | null;
+}
+
+/**
+ * Tra cuu phien dang gui theo bien so hoac 4 so cuoi the RFID.
+ * Dung chung quy tac kiem tra dau vao voi `apps/web-user`.
+ */
+export async function lookupActiveSession(input: {
+  plate?: string;
+  rfidSuffix?: string;
+}): Promise<LookupResult> {
+  const plate = input.plate?.trim().toUpperCase() ?? '';
+  const rfidSuffix = input.rfidSuffix?.trim().toUpperCase() ?? '';
+
+  if (!plate && !rfidSuffix) {
+    return { sessions: [], error: 'Nhap bien so hoac 4 so cuoi the RFID.' };
+  }
+  if (plate.length > 16) {
+    return { sessions: [], error: 'Bien so qua dai (toi da 16 ky tu).' };
+  }
+  if (rfidSuffix && !/^[0-9A-F]{4}$/.test(rfidSuffix)) {
+    return { sessions: [], error: '4 so cuoi the RFID phai la 4 ky tu hex (0-9, A-F).' };
+  }
+
+  const sessions = await findActiveSessions(getClient(), {
+    plate: plate || undefined,
+    rfidSuffix: rfidSuffix || undefined,
+    limit: 20,
+  });
+  return { sessions, error: null };
+}
+
 /** Thoi luong gui (phut) cua phien. */
 export function sessionDurationMinutes(session: ParkingSession, now: Date = new Date()): number {
   return durationMinutes(session.time_in, now);

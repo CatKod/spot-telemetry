@@ -9,18 +9,20 @@ import { StatusBar } from 'expo-status-bar';
 import { SlotGrid } from '../src/components/SlotGrid.tsx';
 import { SessionList } from '../src/components/SessionList.tsx';
 import { EventLog } from '../src/components/EventLog.tsx';
+import { LookupForm } from '../src/components/LookupForm.tsx';
 import { useMobileDashboard, useNow } from '../src/lib/hooks.ts';
 
-type Tab = 'map' | 'sessions' | 'history';
+type Tab = 'map' | 'lookup' | 'sessions' | 'history';
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: 'map', label: 'Bản đồ' },
+  { key: 'lookup', label: 'Tra cứu' },
   { key: 'sessions', label: 'Xe đang gửi' },
   { key: 'history', label: 'Lịch sử' },
 ];
 
 export default function HomeScreen() {
-  const { data, loading, error, refresh } = useMobileDashboard(10_000);
+  const { data, loading, error, refresh, realtime } = useMobileDashboard(10_000);
   const now = useNow(1000);
   const [tab, setTab] = useState<Tab>('map');
 
@@ -41,6 +43,11 @@ export default function HomeScreen() {
         {overview?.full ? (
           <View style={styles.fullBanner}>
             <Text style={styles.fullText}>BÃI ĐẦY — không còn chỗ trống</Text>
+          </View>
+        ) : null}
+        {realtime.live ? (
+          <View style={styles.liveBadge}>
+            <Text style={styles.liveText}>● Đang nhận dữ liệu trực tiếp</Text>
           </View>
         ) : null}
       </View>
@@ -70,6 +77,8 @@ export default function HomeScreen() {
             <Text style={styles.empty}>Chưa tải được trạng thái ô đỗ.</Text>
           )
         ) : null}
+
+        {tab === 'lookup' ? <LookupForm now={now} /> : null}
 
         {tab === 'sessions' ? <SessionList sessions={sessions} now={now} /> : null}
 
@@ -111,6 +120,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
     fontSize: 14,
+  },
+  liveBadge: {
+    backgroundColor: '#dcfce7',
+    borderRadius: 999,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    marginTop: 8,
+    alignSelf: 'flex-start',
+  },
+  liveText: {
+    color: '#15803d',
+    fontSize: 12,
+    fontWeight: '600',
   },
   tabRow: {
     flexDirection: 'row',

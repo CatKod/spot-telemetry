@@ -6,7 +6,16 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
-    "types": ["react", "expo/types"]
+    "types": [
+      "react",
+      "expo/types"
+    ]
   },
-  "include": ["app", "src", "expo-env.d.ts", "*.config.ts"]
+  "include": [
+    "app",
+    "src",
+    "expo-env.d.ts",
+    "*.config.ts",
+    ".expo/types/**/*.ts"
+  ]
 }
