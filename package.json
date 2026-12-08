@@ -7,10 +7,18 @@
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "pnpm -r --if-present lint",
+    "test": "pnpm -r --if-present test",
     "sim:mqtt": "pnpm --filter @spot-telemetry/mqtt-simulator start",
+    "bridge": "pnpm --filter @spot-telemetry/mqtt-bridge start",
+    "web:user": "pnpm --filter @spot-telemetry/web-user dev",
+    "web:admin": "pnpm --filter @spot-telemetry/web-admin dev",
+    "mobile": "pnpm --filter @spot-telemetry/mobile start",
+    "uart:mock": "python tools/uart-mock/uart_mock.py --all-pairs --scenario normal",
+    "test:firmware": "node tools/test-firmware.mjs",
     "contracts:validate": "node tools/validate-contracts.mjs",
     "contracts:verify-sql": "node tools/contracts/verify-sql.mjs",
-    "contracts:check": "pnpm contracts:validate && pnpm contracts:verify-sql"
+    "contracts:check": "pnpm contracts:validate && pnpm contracts:verify-sql",
+    "check": "pnpm typecheck && pnpm test && pnpm contracts:check"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.14",
