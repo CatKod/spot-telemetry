@@ -2,9 +2,26 @@
   "name": "@spot-telemetry/mqtt-bridge",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test test/"
+  },
   "dependencies": {
+    "@spot-telemetry/parking-utils": "workspace:*",
     "@spot-telemetry/shared-types": "workspace:*",
     "@spot-telemetry/supabase-client": "workspace:*",
-    "@spot-telemetry/parking-utils": "workspace:*"
+    "dotenv": "^18.0.10",
+    "mqtt": "^5.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.6.3"
   }
 }
