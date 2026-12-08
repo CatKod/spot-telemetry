@@ -132,6 +132,17 @@ size_t ndjson_build_cmd(char *out, size_t out_len, const char *servo, const char
                          const char *tft_color, bool has_hold_ms, long hold_ms,
                          const char *cmd_id);
 
+/** Serialize frame `capture` (S3 -> CAM). */
+size_t ndjson_build_capture(char *out, size_t out_len, const char *req_id, bool flash);
+
+/** Serialize frame `ocr_result` (CAM -> S3). */
+size_t ndjson_build_ocr_result(char *out, size_t out_len, const char *req_id,
+                               const char *plate, float conf);
+
+/** Serialize frame `ocr_error` (CAM -> S3). */
+size_t ndjson_build_ocr_error(char *out, size_t out_len, const char *req_id,
+                              const char *error);
+
 #ifdef __cplusplus
 }
 #endif

@@ -459,3 +459,56 @@ size_t ndjson_build_cmd(char *out, size_t out_len, const char *servo, const char
     }
     return len;
 }
+
+/**
+ * Serialize frame `capture` (S3 -> CAM).
+ *
+ * @return so byte da ghi (khong ke null terminator), 0 neu loi.
+ */
+size_t ndjson_build_capture(char *out, size_t out_len, const char *req_id, bool flash) {
+    if (out == NULL || req_id == NULL) {
+        return 0;
+    }
+    int n = snprintf(out, out_len,
+                     "{\"type\":\"capture\",\"req_id\":\"%s\",\"flash\":%s}", req_id,
+                     flash ? "true" : "false");
+    if (n < 0 || (size_t)n >= out_len) {
+        return 0;
+    }
+    return (size_t)n;
+}
+
+/**
+ * Serialize frame `ocr_result` (CAM -> S3).
+ */
+size_t ndjson_build_ocr_result(char *out, size_t out_len, const char *req_id,
+                               const char *plate, float conf) {
+    if (out == NULL || req_id == NULL || plate == NULL) {
+        return 0;
+    }
+    int n = snprintf(out, out_len,
+                     "{\"type\":\"ocr_result\",\"req_id\":\"%s\",\"plate\":\"%s\","
+                     "\"conf\":%.2f}",
+                     req_id, plate, (double)conf);
+    if (n < 0 || (size_t)n >= out_len) {
+        return 0;
+    }
+    return (size_t)n;
+}
+
+/**
+ * Serialize frame `ocr_error` (CAM -> S3).
+ */
+size_t ndjson_build_ocr_error(char *out, size_t out_len, const char *req_id,
+                              const char *error) {
+    if (out == NULL || req_id == NULL || error == NULL) {
+        return 0;
+    }
+    int n = snprintf(out, out_len,
+                     "{\"type\":\"ocr_error\",\"req_id\":\"%s\",\"error\":\"%s\"}",
+                     req_id, error);
+    if (n < 0 || (size_t)n >= out_len) {
+        return 0;
+    }
+    return (size_t)n;
+}
