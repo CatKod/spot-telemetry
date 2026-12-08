@@ -16,7 +16,7 @@ Tài liệu này dùng cho kỹ sư phần cứng khi nhận board thật của 
 
 ## 1. Node `STM32H7` (`firmware/stm32h7`)
 
-Vai trò: trung tâm I/O thời gian thực (10 kênh IR, siêu âm `HC-SR04`, `RFID RC522`, Servo thanh chắn, màn hình `3.5" TFT`), giao tiếp `ESP32-S3` qua `USART3`. Không kết nối Wi-Fi/MQTT trực tiếp.
+Vai trò: trung tâm I/O thời gian thực (10 kênh IR, siêu âm `HC-SR04`, `RFID RC522`, Servo thanh chắn, màn hình `3.5" TFT`), giao tiếp `ESP32-S3` qua `USART1` (`PA9`/`PA10`). Không kết nối Wi-Fi/MQTT trực tiếp.
 
 ### 1.1. Nguồn cấp & kiểm tra điện áp
 
@@ -48,7 +48,7 @@ Vai trò: trung tâm I/O thời gian thực (10 kênh IR, siêu âm `HC-SR04`, `
 
 ### 1.3. Cấu hình UART (`115200 bps`, `8N1`)
 
-- [ ] Nối bộ chuyển USB-UART `3.3V` vào `USART3` của `STM32H7` (`TX`/`RX` nối chéo, chung `GND` theo `docs/pinout-diagram.md`) và mở cổng nối tiếp (`[GIẢ ĐỊNH — cần xác minh]` thay `COMx` hoặc `/dev/ttyUSB0` theo máy):
+- [ ] Nối bộ chuyển USB-UART `3.3V` vào `USART1` của `STM32H7` (`PA9` = `TX`, `PA10` = `RX`) (`TX`/`RX` nối chéo, chung `GND` theo `docs/pinout-diagram.md`) và mở cổng nối tiếp (`[GIẢ ĐỊNH — cần xác minh]` thay `COMx` hoặc `/dev/ttyUSB0` theo máy):
   ```bash
   python -m serial.tools.miniterm COMx 115200 --parity N --eol LF
   ```
@@ -67,11 +67,11 @@ Vai trò: trung tâm I/O thời gian thực (10 kênh IR, siêu âm `HC-SR04`, `
 
 ### 1.4. Kết nối MQTT
 
-- [ ] Xác nhận kiến trúc: `STM32H7` **không** có Wi-Fi và **không** kết nối MQTT trực tiếp; mọi dữ liệu phải đi qua `USART3` sang `ESP32-S3`.
+- [ ] Xác nhận kiến trúc: `STM32H7` **không** có Wi-Fi và **không** kết nối MQTT trực tiếp; mọi dữ liệu phải đi qua `USART1` sang `ESP32-S3`.
 
 ### 1.5. Heartbeat
 
-- [ ] Quan sát cổng `USART3` trong ít nhất 30 giây: `STM32H7` gửi định kỳ mỗi 10–15 giây frame đúng `contracts/uart-protocol/h7-to-s3.schema.json`:
+- [ ] Quan sát cổng `USART1` trong ít nhất 30 giây: `STM32H7` gửi định kỳ mỗi 10–15 giây frame đúng `contracts/uart-protocol/h7-to-s3.schema.json`:
   ```json
   {"type":"heartbeat","uptime_sec":3600,"err":null}
   ```
@@ -198,13 +198,13 @@ Vai trò: nhận lệnh `capture` qua UART từ `ESP32-S3`, chụp ảnh biển 
 
 ## 4. Node `ESP32-P4` (`firmware/esp32-p4-chatbot`)
 
-Vai trò: chatbot ngoại tuyến kèm màn hình `2.7" MIPI`, nhận ngữ cảnh thực tế (`ctx`) và gọi truy vấn động (`tool_req`/`tool_res`) qua UART2 với `ESP32-S3`. Không gọi Supabase hay MQTT trực tiếp.
+Vai trò: chatbot ngoại tuyến kèm màn hình `2.8" MIPI-DSI`, nhận ngữ cảnh thực tế (`ctx`) và gọi truy vấn động (`tool_req`/`tool_res`) qua UART2 với `ESP32-S3`. Không gọi Supabase hay MQTT trực tiếp.
 
 ### 4.1. Nguồn cấp & màn hình MIPI
 
-- [ ] Kiểm tra cáp ribbon màn hình `2.7" MIPI` đã cắm đúng chiều vào cổng MIPI-DSI trước khi cấp nguồn.
+- [ ] Kiểm tra cáp ribbon màn hình `2.8" MIPI-DSI` đã cắm đúng chiều vào cổng MIPI-DSI trước khi cấp nguồn.
 - [ ] Đo điện áp nguồn cấp cho board `ESP32-P4` ổn định, chung `GND` với `ESP32-S3`.
-- [ ] Xác nhận màn hình `2.7" MIPI` sáng nền và hiển thị giao diện khởi động bình thường sau khi cấp nguồn.
+- [ ] Xác nhận màn hình `2.8" MIPI-DSI` sáng nền và hiển thị giao diện khởi động bình thường sau khi cấp nguồn.
 
 ### 4.2. Build & Flash firmware
 
@@ -303,7 +303,7 @@ Trước khi đấu dây trực tiếp 4 MCU với nhau, kiểm chứng từng M
 
 | Cặp UART | Tuyến vật lý | Schema áp dụng | Loại frame (`type`) cần kiểm chứng |
 | :--- | :--- | :--- | :--- |
-| `h7-s3` | `STM32H7` ↔ `ESP32-S3` (`UART3`) | `contracts/uart-protocol/h7-to-s3.schema.json`, `contracts/uart-protocol/s3-to-h7.schema.json` | H7→S3: `slots`, `gate_trigger`, `rfid`, `heartbeat`; S3→H7: `cmd`, `heartbeat_ack` |
+| `h7-s3` | `STM32H7` ↔ `ESP32-S3` (`UART3` của S3 ↔ `USART1` của H7) | `contracts/uart-protocol/h7-to-s3.schema.json`, `contracts/uart-protocol/s3-to-h7.schema.json` | H7→S3: `slots`, `gate_trigger`, `rfid`, `heartbeat`; S3→H7: `cmd`, `heartbeat_ack` |
 | `s3-cam` | `ESP32-S3` ↔ `ESP32-CAM` (`UART1`) | `contracts/uart-protocol/s3-cam.schema.json` | S3→CAM: `capture`; CAM→S3: `ocr_result`, `ocr_error` |
 | `s3-p4` | `ESP32-S3` ↔ `ESP32-P4` (`UART2`) | `contracts/uart-protocol/s3-p4.schema.json` | S3→P4: `ctx`, `tool_res`; P4→S3: `tool_req` |
 
@@ -333,10 +333,10 @@ Chỉ ký nghiệm thu khi toàn bộ các mục ở Mục 1–6 đã đạt ho�
 
 | Hạng mục | Đạt / Chưa đạt | Ghi chú sai khác (nếu có) | Họ tên người ký | Ngày ký (`YYYY-MM-DD`) |
 | :--- | :---: | :--- | :--- | :--- |
-| 1. Node `STM32H7` (nguồn, flash, UART3, heartbeat) | [ ] | | | |
+| 1. Node `STM32H7` (nguồn, flash, USART1, heartbeat) | [ ] | | | |
 | 2. Node `ESP32-S3` (nguồn, flash, 3 UART, MQTT, heartbeat) | [ ] | | | |
 | 3. Node `ESP32-CAM` (nguồn 5V, flash, UART1, OCR) | [ ] | | | |
-| 4. Node `ESP32-P4` (nguồn, IDF v5.5, MIPI 2.7", UART2) | [ ] | | | |
+| 4. Node `ESP32-P4` (nguồn, IDF v5.5, MIPI 2.8", UART2) | [ ] | | | |
 | 5. Đối chiếu MQTT thật vs `tools/mqtt-simulator` | [ ] | | | |
 | 6. Đối chiếu UART NDJSON thật vs `tools/uart-mock` | [ ] | | | |
 | **Nghiệm thu tổng thể sẵn sàng tích hợp End-to-End** | [ ] | | | |
