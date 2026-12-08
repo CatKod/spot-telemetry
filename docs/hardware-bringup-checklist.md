@@ -1,0 +1,326 @@
+# Checklist Bring-Up Phần Cứng (`spot-telemetry`)
+
+Tài liệu này dùng cho kỹ sư phần cứng khi nhận board thật của 4 node (`STM32H7`, `ESP32-S3`, `ESP32-CAM`, `ESP32-P4`). Mọi mục kiểm tra đều bám theo `contracts/` và `docs/pinout-diagram.md`; không bổ sung linh kiện mới, không thay đổi sơ đồ nối dây hay số chân đã chốt.
+
+> **Nguyên tắc chung trước khi cấp nguồn:**
+> 1. Chỉ cấp nguồn cho từng board độc lập trước khi ghép dây UART liên mạch.
+> 2. Đảm bảo nối chung `GND` giữa 4 MCU, cảm biến, màn hình và nguồn `5V` ngoài.
+> 3. Mọi giao tiếp UART liên mạch dùng mức logic `3.3V`, tốc độ `115200 bps`, khung `8N1`, định dạng NDJSON kết thúc bằng `\n` (LF, không dùng `\r\n`) theo `contracts/uart-protocol/README.md`.
+> 4. Kiểm tra contract toàn repo trước khi bắt đầu phiên bring-up:
+>
+> ```bash
+> pnpm contracts:check
+> ```
+
+---
+
+## 1. Node `STM32H7` (`firmware/stm32h7`)
+
+Vai trò: trung tâm I/O thời gian thực (10 kênh IR, siêu âm `HC-SR04`, `RFID RC522`, Servo thanh chắn, màn hình `3.5" TFT`), giao tiếp `ESP32-S3` qua `USART3`. Không kết nối Wi-Fi/MQTT trực tiếp.
+
+### 1.1. Nguồn cấp & kiểm tra điện áp
+
+- [ ] Đo thông mạch bằng đồng hồ VOM giữa `5V`, `3.3V` và `GND` trên mạch `STM32H7` và các ngoại vi: không ngắn mạch (điện trở không về `0 Ω`).
+- [ ] Đo điện áp cấp cho `RFID RC522`: đúng `3.3V ± 5%` (tuyệt đối không cấp `5V`).
+- [ ] Đo điện áp nguồn ngoài cấp cho Servo thanh chắn và `HC-SR04`: đúng `5V ± 5%` (nguồn ngoài 2A–3A), đã nối chung `GND` với `STM32H7`.
+- [ ] Đo đầu ra cầu phân áp tại chân `ECHO` của `HC-SR04` trước khi nối vào `STM32H7`: không vượt quá `3.3V` khi cảm biến xuất xung mức cao.
+
+### 1.2. Build & Flash firmware
+
+- [ ] Kiểm tra toolchain ARM GCC, CMake, Ninja đã cài trên máy:
+  ```bash
+  arm-none-eabi-gcc --version
+  cmake --version
+  ninja --version
+  ```
+- [ ] Cấu hình và biên dịch firmware bằng preset có sẵn trong `firmware/stm32h7/CMakePresets.json`:
+  ```bash
+  cd firmware/stm32h7
+  cmake --preset Debug
+  cmake --build --preset Debug
+  ```
+  Kỳ vọng: sinh file nhị phân `.elf`/`.bin` trong `firmware/stm32h7/build/Debug/` với mã thoát `0`.
+- [ ] Nạp firmware lên board qua ST-LINK (`[GIẢ ĐỊNH — cần xác minh]` tùy công cụ nạp cài trên máy và tên file `.elf` đầu ra):
+  ```bash
+  STM32_Programmer_CLI -c port=SWD -w build/Debug/stm32h7.elf -v -rst
+  ```
+  Kỳ vọng: bước verify (`-v`) báo thành công, MCU reset và khởi động bình thường.
+
+### 1.3. Cấu hình UART (`115200 bps`, `8N1`)
+
+- [ ] Nối bộ chuyển USB-UART `3.3V` vào `USART3` của `STM32H7` (`TX`/`RX` nối chéo, chung `GND` theo `docs/pinout-diagram.md`) và mở cổng nối tiếp (`[GIẢ ĐỊNH — cần xác minh]` thay `COMx` hoặc `/dev/ttyUSB0` theo máy):
+  ```bash
+  python -m serial.tools.miniterm COMx 115200 --parity N --eol LF
+  ```
+- [ ] Che từng mắt IR từ ô 1 đến ô 10: quan sát trên serial xuất đúng frame JSON một dòng kết thúc bằng `\n`, khớp `contracts/uart-protocol/h7-to-s3.schema.json`:
+  ```json
+  {"type":"slots","mask":"1010011000","free":6}
+  ```
+  Xác nhận độ dài `mask` đúng 10 ký tự `[01]`, và `free` bằng đúng số ký tự `'0'` trong `mask`.
+- [ ] Đưa vật cản vào trước siêu âm `HC-SR04`, rồi rút ra: quan sát nhận `{"type":"gate_trigger","present":true,"distance_cm":...}` và `{"type":"gate_trigger","present":false}` khi hết vật cản (hoặc khi mất xung `ECHO`).
+- [ ] Quẹt thẻ mẫu (`A1B2C3D4`, `B2C3D4E5`, hoặc thẻ Master `DEADBEEF`): quan sát nhận `{"type":"rfid","uid":"...","dir":"IN"}` (hoặc `"OUT"`), `uid` là chuỗi hex 4–16 ký tự.
+- [ ] Gửi lệnh điều khiển từ PC xuống `STM32H7` qua serial theo `contracts/uart-protocol/s3-to-h7.schema.json`:
+  ```json
+  {"type":"cmd","servo":"OPEN","tft_msg":"WELCOME 51A-12345","tft_color":"GREEN","hold_ms":5000,"cmd_id":"cmd_0001"}
+  ```
+  Kỳ vọng: Servo quay mở thanh chắn, giữ chống kẹp trong khi siêu âm còn vật cản, màn hình `3.5" TFT` hiển thị đúng thông điệp và màu `GREEN`.
+
+### 1.4. Kết nối MQTT
+
+- [ ] Xác nhận kiến trúc: `STM32H7` **không** có Wi-Fi và **không** kết nối MQTT trực tiếp; mọi dữ liệu phải đi qua `USART3` sang `ESP32-S3`.
+
+### 1.5. Heartbeat
+
+- [ ] Quan sát cổng `USART3` trong ít nhất 30 giây: `STM32H7` gửi định kỳ mỗi 10–15 giây frame đúng `contracts/uart-protocol/h7-to-s3.schema.json`:
+  ```json
+  {"type":"heartbeat","uptime_sec":3600,"err":null}
+  ```
+- [ ] Gửi phản hồi `{"type":"heartbeat_ack","uptime_sec":3600}\n` (theo `contracts/uart-protocol/s3-to-h7.schema.json`) và xác nhận `STM32H7` không ghi lỗi mất kết nối `ESP32-S3`.
+
+---
+
+## 2. Node `ESP32-S3` (`firmware/esp32-s3-gateway`)
+
+Vai trò: MQTT Gateway trung tâm duy nhất của tầng phần cứng; nối 3 đường UART tới `STM32H7`, `ESP32-CAM`, `ESP32-P4` và nối Wi-Fi tới MQTT Server.
+
+### 2.1. Nguồn cấp
+
+- [ ] Đo điện áp cấp cho board `ESP32-S3` qua USB-C hoặc chân nguồn: ổn định `5V` (đầu vào) và `3.3V` (chân 3V3 trên board), không reset do sụt áp khi bật Wi-Fi phát sóng.
+- [ ] Kiểm tra chung `GND` giữa `ESP32-S3` với `STM32H7`, `ESP32-CAM`, `ESP32-P4`.
+
+### 2.2. Build & Flash firmware
+
+- [ ] Kiểm tra môi trường ESP-IDF (`v5.5` hoặc `v6.0` theo `firmware/esp32-s3-gateway/MODULE.md`):
+  ```bash
+  idf.py --version
+  ```
+- [ ] Nạp cấu hình Wi-Fi và MQTT từ biến môi trường / build flags (không hardcode mật khẩu vào mã nguồn), sau đó biên dịch và nạp (`[GIẢ ĐỊNH — cần xác minh]` vì project ESP-IDF chưa khởi tạo đầy đủ trong `firmware/esp32-s3-gateway/`):
+  ```bash
+  cd firmware/esp32-s3-gateway
+  idf.py set-target esp32s3
+  idf.py build
+  idf.py -p COMx flash monitor
+  ```
+  Kỳ vọng: biên dịch thành công, nạp xong không báo lỗi boot loop hay `Brownout detector was triggered`.
+
+### 2.3. Cấu hình UART (`115200 bps`, `8N1`)
+
+- [ ] Kiểm tra cấu hình console debug dùng USB Serial/JTAG (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` theo `docs/pinout-diagram.md`) để giải phóng cả 3 UART phần cứng.
+- [ ] Kiểm tra độc lập từng cổng UART ở `115200 bps`, `8N1`, kết thúc `\n` bằng USB-UART `3.3V` hoặc `tools/uart-mock`:
+  - Nhánh `STM32H7` ↔ `ESP32-S3`: nhận đúng `slots`, `gate_trigger`, `rfid`, `heartbeat` và gửi đúng `cmd`, `heartbeat_ack`.
+  - Nhánh `ESP32-S3` ↔ `ESP32-CAM`: phát đúng `capture` (chỉ 1 lần cho mỗi `gate_trigger` có `present: true`) và nhận đúng `ocr_result` / `ocr_error`.
+  - Nhánh `ESP32-S3` ↔ `ESP32-P4`: phát đúng `ctx` khi trạng thái ô đỗ thay đổi và trả đúng `tool_res` khi nhận `tool_req`.
+
+### 2.4. Kết nối MQTT
+
+- [ ] Kiểm tra `ESP32-S3` kết nối thành công tới broker MQTT cấu hình trong `MQTT_HOST`:`MQTT_PORT` với `MQTT_USER`/`MQTT_PASS` và tiền tố `MQTT_TOPIC_PREFIX` (mặc định `spot-telemetry`).
+- [ ] Dùng client MQTT theo dõi toàn bộ nhánh topic (`[GIẢ ĐỊNH — cần xác minh]` yêu cầu đã cài `mosquitto-clients`):
+  ```bash
+  mosquitto_sub -h "$MQTT_HOST" -p "$MQTT_PORT" -u "$MQTT_USER" -P "$MQTT_PASS" -t "spot-telemetry/#" -v
+  ```
+  Kỳ vọng: nhận được gói tin trên `spot-telemetry/slots/state`, `spot-telemetry/devices/heartbeat`, và `spot-telemetry/gate/event` khi kích hoạt sự kiện cổng.
+- [ ] Bắn lệnh test xuống `spot-telemetry/gate/command` (`[GIẢ ĐỊNH — cần xác minh]` yêu cầu `mosquitto_pub`):
+  ```bash
+  mosquitto_pub -h "$MQTT_HOST" -p "$MQTT_PORT" -u "$MQTT_USER" -P "$MQTT_PASS" -q 1 \
+    -t "spot-telemetry/gate/command" \
+    -m '{"command_id":"cmd_bringup_01","action":"OPEN_SERVO","session_id":null,"issued_by":"bringup-check","ts":1702000000}'
+  ```
+  Kỳ vọng: `ESP32-S3` nhận lệnh và chuyển tiếp frame `{"type":"cmd","servo":"OPEN",...,"cmd_id":"cmd_bringup_01"}` xuống `STM32H7`.
+
+### 2.5. Heartbeat
+
+- [ ] Theo dõi topic `{prefix}/devices/heartbeat` trong 45 giây:
+  - Chu kỳ publish: `10–15 giây`.
+  - `gateway_rssi` nằm trong khoảng `[-120, 0]` (dBm).
+  - Trường `nodes` có đủ đúng 4 key: `esp32-s3`, `stm32h7`, `esp32-cam`, `esp32-p4`.
+  - Khi rút nguồn tạm một node con (ví dụ `STM32H7`), sau thời gian timeout node đó chuyển `online: false` và ghi nhận `last_error` phù hợp.
+
+---
+
+## 3. Node `ESP32-CAM` (`firmware/esp32-cam`)
+
+Vai trò: nhận lệnh `capture` qua UART từ `ESP32-S3`, chụp ảnh biển số, thực hiện OCR tại biên và trả `ocr_result` hoặc `ocr_error`. Không tự kết nối MQTT trực tiếp.
+
+### 3.1. Nguồn cấp
+
+- [ ] Cấp nguồn `5V` ngoài ổn định (tối thiểu 2A–3A) vào chân `5V` và `GND` của `ESP32-CAM` (không dùng chân `3.3V` làm nguồn chính theo `docs/pinout-diagram.md`).
+- [ ] Đo điện áp tại chân `5V` của `ESP32-CAM` ngay lúc bật đèn Flash và chụp ảnh: không sụt dưới `4.75V` và log serial không xuất hiện cảnh báo `Brownout detector was triggered`.
+
+### 3.2. Build & Flash firmware
+
+- [ ] Kiểm tra ESP-IDF (`v5.5` hoặc `v6.0` theo `firmware/esp32-cam/MODULE.md`):
+  ```bash
+  idf.py --version
+  ```
+- [ ] Biên dịch và nạp firmware qua mạch nạp USB-TTL (`[GIẢ ĐỊNH — cần xác minh]` vì project ESP-IDF chưa khởi tạo đầy đủ trong `firmware/esp32-cam/`):
+  ```bash
+  cd firmware/esp32-cam
+  idf.py set-target esp32
+  idf.py build
+  idf.py -p COMx flash monitor
+  ```
+  Kỳ vọng: khởi tạo cảm biến camera thành công, không báo lỗi `camera init failed`.
+
+### 3.3. Cấu hình UART (`115200 bps`, `8N1`)
+
+- [ ] Nối USB-UART `3.3V` vào cổng UART giao tiếp với `ESP32-S3` (theo `docs/pinout-diagram.md`, lưu ý tháo dây UART nếu dùng phương án dự phòng trùng chân nạp code).
+- [ ] Mở terminal serial ở `115200 bps`, `8N1`, `LF` và gửi frame yêu cầu chụp theo `contracts/uart-protocol/s3-cam.schema.json`:
+  ```json
+  {"type":"capture","req_id":"req_001","flash":false}
+  ```
+- [ ] Đặt biển số mẫu trước ống kính và xác nhận phản hồi là đúng 1 dòng JSON kết thúc bằng `\n`:
+  ```json
+  {"type":"ocr_result","req_id":"req_001","plate":"51A12345","conf":0.91}
+  ```
+  Kiểm tra:
+  - `req_id` được echo **chính xác** bằng `"req_001"`.
+  - `plate` đã bỏ khoảng trắng, độ dài `<= 16`.
+  - `conf` nằm trong `[0, 1]`.
+- [ ] Che ống kính / gây tối hoàn toàn rồi gửi `{"type":"capture","req_id":"req_002","flash":false}`: xác nhận trả về `ocr_error` đúng schema (hoặc `ocr_result` với `plate: ""` nếu cấu hình trả rỗng) và echo đúng `req_id: "req_002"`.
+- [ ] Gửi `{"type":"capture","req_id":"req_003","flash":true}`: xác nhận đèn Flash tích hợp bật khi chụp rồi tắt sau khi hoàn tất.
+
+### 3.4. Kết nối MQTT
+
+- [ ] Xác nhận kiến trúc: `ESP32-CAM` **không** mở kết nối MQTT độc lập; mọi dữ liệu OCR gửi về `ESP32-S3` qua UART1 để `ESP32-S3` tổng hợp vào `{prefix}/gate/event`.
+
+### 3.5. Heartbeat
+
+- [ ] Xác nhận trạng thái của `esp32-cam` trong `{prefix}/devices/heartbeat` (do `ESP32-S3` phát hành) báo `online: true` khi nối cáp UART bình thường, và chuyển `online: false` kèm `last_error` (ví dụ `uart timeout`) khi ngắt kết nối hoặc camera không phản hồi.
+
+---
+
+## 4. Node `ESP32-P4` (`firmware/esp32-p4-chatbot`)
+
+Vai trò: chatbot ngoại tuyến kèm màn hình `2.7" MIPI`, nhận ngữ cảnh thực tế (`ctx`) và gọi truy vấn động (`tool_req`/`tool_res`) qua UART2 với `ESP32-S3`. Không gọi Supabase hay MQTT trực tiếp.
+
+### 4.1. Nguồn cấp & màn hình MIPI
+
+- [ ] Kiểm tra cáp ribbon màn hình `2.7" MIPI` đã cắm đúng chiều vào cổng MIPI-DSI trước khi cấp nguồn.
+- [ ] Đo điện áp nguồn cấp cho board `ESP32-P4` ổn định, chung `GND` với `ESP32-S3`.
+- [ ] Xác nhận màn hình `2.7" MIPI` sáng nền và hiển thị giao diện khởi động bình thường sau khi cấp nguồn.
+
+### 4.2. Build & Flash firmware
+
+- [ ] Kiểm tra đúng phiên bản **ESP-IDF v5.5** (bắt buộc cho `ESP32-P4` rev 1.0 theo `firmware/esp32-p4-chatbot/MODULE.md`; không dùng v6.0+):
+  ```bash
+  idf.py --version
+  ```
+  Kỳ vọng: chuỗi phiên bản bắt đầu bằng `ESP-IDF v5.5`.
+- [ ] Biên dịch và nạp firmware cùng tệp mô hình vào Flash/PSRAM (`[GIẢ ĐỊNH — cần xác minh]` vì project ESP-IDF chưa khởi tạo đầy đủ trong `firmware/esp32-p4-chatbot/`):
+  ```bash
+  cd firmware/esp32-p4-chatbot
+  idf.py set-target esp32p4
+  idf.py build
+  idf.py -p COMx flash monitor
+  ```
+  Kỳ vọng: nạp phân vùng mô hình thành công, log báo khởi tạo PSRAM và runtime `cactus` không lỗi cấp phát bộ nhớ.
+
+### 4.3. Cấu hình UART (`115200 bps`, `8N1`)
+
+- [ ] Nối USB-UART `3.3V` vào cổng UART giao tiếp với `ESP32-S3` ở `115200 bps`, `8N1`, `LF`.
+- [ ] Gửi bản tin ngữ cảnh theo `contracts/uart-protocol/s3-p4.schema.json`:
+  ```json
+  {"type":"ctx","free":4,"occupied":[1,2,3,5,6,7],"gate":"CLOSED","ts":1702000000}
+  ```
+  Kỳ vọng: chatbot trên `ESP32-P4` phản hồi đúng số chỗ trống (`4`) và danh sách ô đang có xe mà không cần Internet.
+- [ ] Kiểm tra luồng `tool_req` / `tool_res`: kích hoạt câu hỏi cần dữ liệu động trên `ESP32-P4`, xác nhận `ESP32-P4` phát frame đúng `contracts/uart-protocol/s3-p4.schema.json`:
+  ```json
+  {"type":"tool_req","tool":"GET_SLOTS","arg":null,"req_id":"t_001"}
+  ```
+  Gửi lại:
+  ```json
+  {"type":"tool_res","req_id":"t_001","ok":true,"data":{"free":4}}
+  ```
+  Kỳ vọng: `ESP32-P4` xử lý đúng `tool_res` khớp `req_id` và cập nhật câu trả lời trên màn hình.
+
+### 4.4. Kết nối MQTT & Supabase
+
+- [ ] Xác nhận quy tắc bắt buộc trong `contracts/uart-protocol/README.md`: `ESP32-P4` **không** gọi Supabase và **không** kết nối MQTT trực tiếp; mọi dữ liệu động đi qua `ESP32-S3` bằng `ctx` hoặc `tool_req`/`tool_res`.
+
+### 4.5. Heartbeat
+
+- [ ] Xác nhận trạng thái `esp32-p4` xuất hiện trong `{prefix}/devices/heartbeat` (do `ESP32-S3` phát hành) với `online: true` khi nối UART ổn định và chuyển `online: false` khi ngắt cáp UART.
+
+---
+
+## 5. Đối chiếu topic & payload MQTT giữa firmware thật và `tools/mqtt-simulator`
+
+Cả firmware thật (`ESP32-S3`) và `tools/mqtt-simulator` đều phải tuân thủ tuyệt đối 4 JSON Schema trong `contracts/mqtt-topics/`. Firmware thật phải publish **payload có cấu trúc JSON giống hệt** simulator để `services/mqtt-bridge`, Web và Mobile hoạt động không cần nhánh rẽ đặc biệt.
+
+### 5.1. Bảng đối chiếu 4 topic
+
+| Topic | Chiều | QoS (Contract) | Retain (Contract) | Schema xác thực | Hành vi của `tools/mqtt-simulator` | Yêu cầu bắt buộc ở firmware thật (`ESP32-S3`) |
+| :--- | :--- | :---: | :---: | :--- | :--- | :--- |
+| `{prefix}/slots/state` | MCU → Server | `1` | `true` | `contracts/mqtt-topics/slots.schema.json` | Publish `{ ts, free_count, full, slots[10] }` (mỗi ô có `slot`, `occupied`, `locked`) khi khởi động và theo timer | Publish cấu trúc JSON giống hệt khi trạng thái 10 ô thay đổi; bắt buộc đủ đúng 10 phần tử `slot` `1..10`, `retain=true`, `QoS=1` |
+| `{prefix}/gate/event` | MCU → Server | `1` | `false` | `contracts/mqtt-topics/gate-event.schema.json` | Publish `{ ts, direction, rfid_uid, plate, plate_confidence, action_taken, image_url, session_id }` qua `publishGateEvent()` | Publish cấu trúc JSON giống hệt mỗi lượt xe vào/ra; `rfid_uid` dùng `""` nếu không đọc được thẻ; `plate` dùng `null` nếu OCR thất bại; `action_taken` thuộc 4 enum `OPENED_AUTO`, `OPENED_ADMIN`, `DENIED_FULL`, `DENIED_MISMATCH`; `retain=false`, `QoS=1` |
+| `{prefix}/gate/command` | Server → MCU | `1` | `false` | `contracts/mqtt-topics/gate-command.schema.json` | Subscribe với `QoS=1`, parse JSON `{ command_id, action, session_id, issued_by, ts }` và gọi callback `onCommand` | Subscribe cùng topic với `QoS=1`, xử lý đủ 3 action `OPEN_SERVO`, `CLOSE_SERVO`, `OVERRIDE_ALLOW`, chuyển thành frame `cmd` sang `STM32H7` kèm `cmd_id = command_id` |
+| `{prefix}/devices/heartbeat` | MCU → Server | `0` | `true` | `contracts/mqtt-topics/heartbeat.schema.json` | Publish định kỳ (mặc định 10s) `{ ts, gateway_rssi, nodes: { "esp32-s3", "stm32h7", "esp32-cam", "esp32-p4" } }` | Publish định kỳ 10–15s cấu trúc JSON giống hệt; dùng đúng 4 key thuộc enum `device_node_id`; `retain=true`, `QoS=0` |
+
+> **Lưu ý khi đối chiếu với simulator:** Trong `tools/mqtt-simulator/src/index.ts`, hàm `publish()` hiện gửi mặc định `{ qos: 1 }` cho cả 3 topic đầu ra. Khi đưa firmware thật lên chạy, ngoài việc khớp 100% JSON Schema, kỹ sư cần kiểm tra đúng cờ `QoS` và `Retain` theo bảng trên (nguồn chuẩn là `contracts/mqtt-topics/README.md`).
+
+### 5.2. Quy trình kiểm chứng payload thật bằng công cụ
+
+- [ ] Xác nhận schema gốc trong repo hợp lệ:
+  ```bash
+  pnpm contracts:validate
+  ```
+- [ ] Bắt ít nhất 1 mẫu payload thật của mỗi topic (`slots/state`, `gate/event`, `devices/heartbeat`) từ `ESP32-S3` trên broker (`[GIẢ ĐỊNH — cần xác minh]` dùng `mosquitto_sub`):
+  ```bash
+  mosquitto_sub -h "$MQTT_HOST" -p "$MQTT_PORT" -u "$MQTT_USER" -P "$MQTT_PASS" -t "spot-telemetry/slots/state" -C 1 > slots_real.json
+  mosquitto_sub -h "$MQTT_HOST" -p "$MQTT_PORT" -u "$MQTT_USER" -P "$MQTT_PASS" -t "spot-telemetry/devices/heartbeat" -C 1 > heartbeat_real.json
+  mosquitto_sub -h "$MQTT_HOST" -p "$MQTT_PORT" -u "$MQTT_USER" -P "$MQTT_PASS" -t "spot-telemetry/gate/event" -C 1 > gate_event_real.json
+  ```
+- [ ] Validate trực tiếp các file JSON vừa bắt được bằng Ajv có sẵn trong `node_modules` của repo (cùng phiên bản `ajv` + `ajv-formats` với `tools/validate-contracts.mjs`):
+  ```bash
+  node -e "import('node:fs').then(async ({readFileSync})=>{const {Ajv2020}=await import('ajv/dist/2020.js');const addFormats=(await import('ajv-formats')).default;for(const [s,f] of [['contracts/mqtt-topics/slots.schema.json','slots_real.json'],['contracts/mqtt-topics/heartbeat.schema.json','heartbeat_real.json'],['contracts/mqtt-topics/gate-event.schema.json','gate_event_real.json']]){const a=new Ajv2020({allErrors:true,strict:false});addFormats(a);const v=a.compile(JSON.parse(readFileSync(s,'utf8')));const ok=v(JSON.parse(readFileSync(f,'utf8')));console.log(f,ok?'PASS':v.errors);if(!ok)process.exit(1);}})"
+  ```
+  Kỳ vọng: cả 3 tệp in `PASS` và mã thoát `0` (không thừa trường vì mọi schema đều đặt `additionalProperties: false`).
+- [ ] Chạy `services/mqtt-bridge` kết nối vào broker thật và xác minh dữ liệu ghi vào 5 bảng Supabase (`parking_slots`, `rfid_cards`, `parking_sessions`, `gate_events`, `device_status`) không phát sinh lỗi `upsert`/`insert`.
+
+---
+
+## 6. Đối chiếu UART NDJSON giữa firmware thật và `tools/uart-mock`
+
+Trước khi đấu dây trực tiếp 4 MCU với nhau, kiểm chứng từng MCU thật với `tools/uart-mock` qua bộ chuyển USB-UART `3.3V` để chắc chắn định dạng NDJSON khớp 100% `contracts/uart-protocol/*.schema.json`.
+
+### 6.1. Bảng đối chiếu 3 cặp UART
+
+| Cặp UART | Tuyến vật lý | Schema áp dụng | Loại frame (`type`) cần kiểm chứng |
+| :--- | :--- | :--- | :--- |
+| `h7-s3` | `STM32H7` ↔ `ESP32-S3` (`UART3`) | `contracts/uart-protocol/h7-to-s3.schema.json`, `contracts/uart-protocol/s3-to-h7.schema.json` | H7→S3: `slots`, `gate_trigger`, `rfid`, `heartbeat`; S3→H7: `cmd`, `heartbeat_ack` |
+| `s3-cam` | `ESP32-S3` ↔ `ESP32-CAM` (`UART1`) | `contracts/uart-protocol/s3-cam.schema.json` | S3→CAM: `capture`; CAM→S3: `ocr_result`, `ocr_error` |
+| `s3-p4` | `ESP32-S3` ↔ `ESP32-P4` (`UART2`) | `contracts/uart-protocol/s3-p4.schema.json` | S3→P4: `ctx`, `tool_res`; P4→S3: `tool_req` |
+
+### 6.2. Mục kiểm chứng bắt buộc trên đường dây thật
+
+- [ ] Chạy kịch bản tham chiếu bằng `tools/uart-mock` để xuất và kiểm tra luồng chuẩn đối chiếu:
+  ```bash
+  python tools/uart-mock/uart_mock.py --pair h7-s3 --scenario normal
+  python tools/uart-mock/uart_mock.py --all-pairs --scenario camera_timeout
+  ```
+  Kỳ vọng: script in `[OK] Kich ban chay xong, tat ca frame hop le schema.` (xem thêm `tools/uart-mock/README.md`).
+- [ ] Kiểm tra ký tự kết thúc dòng: bắt luồng byte thô từ UART thật và xác nhận mỗi frame kết thúc bằng `0x0A` (`\n`), **không** xuất hiện `0x0D 0x0A` (`\r\n`) và không có ký tự xuống dòng nằm giữa JSON.
+- [ ] Kiểm tra trường bắt buộc `type`: mọi frame từ cả 4 MCU đều có `"type"` hợp lệ và không chứa trường lạ (`additionalProperties: false`).
+- [ ] Kiểm tra quy tắc chống gọi lặp: khi giữ vật cản cố định trước siêu âm (`present: true`), `ESP32-S3` chỉ gửi **đúng 1 frame `capture`** cho 1 sự kiện xe đến (không spam `ESP32-CAM`).
+- [ ] Kiểm tra 4 tình huống fallback theo `contracts/uart-protocol/README.md`:
+  - [ ] **CAM timeout / `ocr_error`**: cổng vẫn mở bằng RFID, ghi nhận `plate_verified = false`, hiện cảnh báo trên Web Admin.
+  - [ ] **Biển số lệch 1 ký tự (Levenshtein ≤ 1)**: hệ thống chấp nhận fuzzy match và tự động mở cổng.
+  - [ ] **Biển số lệch nhiều ký tự**: cổng **không** tự động mở, hiển thị cảnh báo trên TFT + Web Admin, mở được khi Admin gửi `OVERRIDE_ALLOW` hoặc quẹt thẻ Master.
+  - [ ] **Bãi đầy 10/10 (`mask: "1111111111"`, `free: 0`)**: từ chối mở cổng cho xe vào, ghi nhận `action_taken = DENIED_FULL`.
+  - [ ] **Chống kẹp thanh chắn**: khi giữ vật cản dưới siêu âm sau lệnh `OPEN`, `STM32H7` giữ barrier mở cho đến khi hết vật cản + 1–2 giây mới hạ.
+
+---
+
+## 7. Nghiệm thu & Sign-off Bring-Up
+
+Chỉ ký nghiệm thu khi toàn bộ các mục ở Mục 1–6 đã đạt hoặc có ghi chú sai khác được phê duyệt rõ ràng.
+
+| Hạng mục | Đạt / Chưa đạt | Ghi chú sai khác (nếu có) | Họ tên người ký | Ngày ký (`YYYY-MM-DD`) |
+| :--- | :---: | :--- | :--- | :--- |
+| 1. Node `STM32H7` (nguồn, flash, UART3, heartbeat) | [ ] | | | |
+| 2. Node `ESP32-S3` (nguồn, flash, 3 UART, MQTT, heartbeat) | [ ] | | | |
+| 3. Node `ESP32-CAM` (nguồn 5V, flash, UART1, OCR) | [ ] | | | |
+| 4. Node `ESP32-P4` (nguồn, IDF v5.5, MIPI 2.7", UART2) | [ ] | | | |
+| 5. Đối chiếu MQTT thật vs `tools/mqtt-simulator` | [ ] | | | |
+| 6. Đối chiếu UART NDJSON thật vs `tools/uart-mock` | [ ] | | | |
+| **Nghiệm thu tổng thể sẵn sàng tích hợp End-to-End** | [ ] | | | |
