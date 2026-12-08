@@ -215,7 +215,9 @@ Lưu ý nguồn: Servo và ESP32-CAM dùng **nguồn 5V ngoài (2–3A)**; RC522
 
 - Node.js ≥ 20, pnpm ≥ 9
 - ARM GCC toolchain (`arm-none-eabi-gcc`) + CMake ≥ 3.22 + Ninja (cho firmware STM32H7)
-- ESP-IDF (v5.5 cho ESP32-P4) — chưa cần khi mới init
+- ESP-IDF (v5.5 trở lên) cho 3 node ESP32 — đã build được với v5.5.3
+- `gcc`/`clang` cho host (chạy `pnpm test:firmware` — 284 test C không cần board).
+  Trên Windows, `gcc` thường không có sẵn trong `PATH`; đặt `CC` trỏ tới đường dẫn đầy đủ.
 - Supabase project + MQTT Broker riêng
 
 ### Cấu hình biến môi trường

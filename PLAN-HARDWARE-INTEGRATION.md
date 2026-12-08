@@ -74,7 +74,7 @@ Mỗi node cần đủ 3 lớp, đúng chủ trương "tách `core/` (logic) kh�
 đã đặt ở Bước 2:
 
 ```
-core/   ← đã có từ Bước 2, KHÔNG sửa (đang có 180 test host)
+core/   ← đã có từ Bước 2, KHÔNG sửa (đang có 284 test host)
 port/   ← I/O thật: HAL / ESP-IDF
 main    ← vòng lặp ứng dụng, nối core + port
 ```
@@ -161,7 +161,7 @@ Yêu cầu: "dùng cli của eez studio để gen ra code lvgl".
 | 3 | S3 gateway | `idf build` → `.bin` |
 | 4 | P4 màn hình | `idf build` → `.bin` |
 | 5 | CAM | `idf build` → `.bin` |
-| 6 | `pnpm test:firmware` (180 test) vẫn xanh | script |
+| 6 | `pnpm test:firmware` (284 test) vẫn xanh | script |
 | 7 | `pnpm test` + `pnpm typecheck` không hồi quy | script |
 | 8 | eeZ project sinh bằng CLI | `cli-anything-eez-studio ... project widgets` |
 
