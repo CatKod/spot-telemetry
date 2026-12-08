@@ -1,0 +1,23 @@
+# ESP32-CAM AI-Thinker: ESP32 classic. No AP association is needed — the link
+# to the gateway is ESP-NOW (plus an optional UART1 wire).
+CONFIG_IDF_TARGET="esp32"
+
+# The board has no USB-Serial-JTAG; the console stays on UART0 through the
+# ESP32-CAM-MB programming base. UART1 (GPIO14/15) is the gateway link.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_NUM=0
+
+# This board browns out when Wi-Fi TX peaks while the camera DMA is running.
+# 13 dBm is the usual mitigation and still leaves plenty of range indoors.
+CONFIG_ESP_PHY_MAX_WIFI_TX_POWER=13
+
+# A 1 kHz tick keeps the capture path honest without costing much CPU.
+CONFIG_FREERTOS_HZ=1000
+
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# AI-Thinker ships both 4 MB and 8 MB variants. 4 MB is the common one and
+# still leaves room for a single large app partition.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y

@@ -1,0 +1,20 @@
+menu "Spot telemetry ESP32-CAM"
+
+    config CAM_ESPNOW_CHANNEL
+        int "ESP-NOW Wi-Fi channel (must match the ESP32-S3 gateway)"
+        range 1 13
+        default 1
+        help
+            ESP-NOW runs on the radio of the AP channel the ESP32-S3 is
+            associated with. The S3 gateway logs "ESP-NOW tren kenh N" at
+            boot; set the same value here so the two can talk.
+
+    config CAM_UART_FALLBACK
+        bool "Also send/receive over UART1 (GPIO14/15) when wired"
+        default y
+        help
+            ESP-NOW is the primary link. When the camera module is wired to
+            the ESP32-S3, every outgoing frame is also written to UART1 so a
+            missing or blocked radio does not stop the node.
+
+endmenu

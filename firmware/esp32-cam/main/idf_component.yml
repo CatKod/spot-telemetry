@@ -1,0 +1,7 @@
+## IDF Component Manager manifest
+## The camera driver for the AI-Thinker OV2640 module.
+dependencies:
+  idf:
+    version: ">=5.5"
+  espressif/esp32-camera:
+    version: "^2.1.0"
