@@ -157,22 +157,53 @@ export interface GateCommandTransport {
   }) => Promise<{ accepted: boolean; reason: string | null }>;
 }
 
-/** Transport mac dinh: goi MCP Worker qua HTTP. */
+/**
+ * Transport mac dinh: goi route `/api/gate-command` cua chinh app nay.
+ *
+ * Route duoc phuc vu boi:
+ * - Cloudflare Pages Function: `functions/api/gate-command.ts`
+ * - Vite dev middleware: `vite.config.ts`
+ *
+ * Route nay chay server-side nen `ADMIN_TOKEN` khong bao gio lo ra trinh
+ * duyet. `OVERRIDE_ALLOW` se duoc Worker kiem tra lai quyen truoc khi publish.
+ */
 export function createHttpGateCommandTransport(
   endpoint = '/api/gate-command'
 ): GateCommandTransport {
   return {
     async send(command) {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(command),
-      });
-      if (!res.ok) {
-        return { accepted: false, reason: `Server tra ve ${res.status}.` };
+      let res: Response;
+      try {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(command),
+        });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : 'loi mang';
+        return {
+          accepted: false,
+          reason: `Khong ket noi duoc may chu dieu khien: ${detail}`,
+        };
       }
-      const body = (await res.json()) as { accepted?: boolean; reason?: string | null };
-      return { accepted: body.accepted === true, reason: body.reason ?? null };
+
+      const body = (await res.json().catch(() => null)) as {
+        accepted?: boolean;
+        reason?: string | null;
+      } | null;
+
+      if (!res.ok) {
+        return {
+          accepted: false,
+          reason:
+            body?.reason ??
+            `May chu dieu khien tra ve loi ${res.status}${
+              res.status === 502 ? ' (khong gui duoc lenh xuong firmware)' : ''
+            }.`,
+        };
+      }
+
+      return { accepted: body?.accepted === true, reason: body?.reason ?? null };
     },
   };
 }

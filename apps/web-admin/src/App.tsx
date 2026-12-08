@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { subscribeToTables } from '@spot-telemetry/supabase-client/realtime';
 import {
   createHttpGateCommandTransport,
+  getBrowserClient,
   loadAdminDashboard,
   pickFallbackQueue,
 } from './lib/data.ts';
@@ -35,6 +37,7 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [rfidRefreshSignal, setRfidRefreshSignal] = useState(0);
+  const [realtimeLive, setRealtimeLive] = useState(false);
 
   const gateTransport = useMemo(() => createHttpGateCommandTransport(), []);
 
@@ -83,6 +86,29 @@ export default function App() {
     await fetchDashboard('refresh');
   }, [fetchDashboard]);
 
+  // Realtime: bay len khi co su kien cong, dong mo slot, hay heartbeat thay doi.
+  // Polling 15 giay van chay song song lam fallback.
+  useEffect(() => {
+    let unsubscribe: (() => void) | null = null;
+    try {
+      unsubscribe = subscribeToTables(
+        getBrowserClient(),
+        ['parking_slots', 'parking_sessions', 'gate_events', 'device_status'],
+        {
+          channelName: 'web-admin',
+          pollIntervalMs: 0,
+          onChange: () => void fetchDashboard('refresh'),
+          onStatus: (status) => setRealtimeLive(status === 'SUBSCRIBED'),
+        }
+      );
+    } catch {
+      setRealtimeLive(false);
+    }
+    return () => {
+      unsubscribe?.();
+    };
+  }, [fetchDashboard]);
+
   const overview = dashboard?.overview ?? null;
   const slots = overview?.slots ?? [];
   const events = dashboard?.events ?? [];
@@ -117,6 +143,9 @@ export default function App() {
             <span className="sync-time tabular">
               Cập nhật: {formatClock(lastUpdated)}
             </span>
+            {realtimeLive ? (
+              <span className="live-badge">● Kết nối trực tiếp</span>
+            ) : null}
           </div>
 
           <div className="topbar-buttons">
