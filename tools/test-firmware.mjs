@@ -50,6 +50,17 @@ const SUITES = [
       'firmware/esp32-p4-chatbot/main/chatbot_core.c',
     ],
   },
+  {
+    name: 'esp32_p4_chat',
+    includes: ['firmware/esp32-p4-chatbot/main'],
+    sources: [
+      'firmware/test/test_p4_chat.c',
+      'firmware/esp32-p4-chatbot/main/chatbot_core.c',
+      'firmware/esp32-p4-chatbot/main/chatbot_intent.c',
+      'firmware/esp32-p4-chatbot/main/chatbot_reply.c',
+      'firmware/esp32-p4-chatbot/main/chatbot_parse.c',
+    ],
+  },
 ];
 
 let failed = false;
