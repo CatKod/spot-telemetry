@@ -152,14 +152,16 @@ Vai trò: nhận lệnh `capture` qua UART từ `ESP32-S3`, chụp ảnh biển 
   ```bash
   idf.py --version
   ```
-- [ ] Biên dịch và nạp firmware qua mạch nạp USB-TTL (`[GIẢ ĐỊNH — cần xác minh]` vì project ESP-IDF chưa khởi tạo đầy đủ trong `firmware/esp32-cam/`):
+- [ ] Biên dịch và nạp firmware qua mạch nạp `ESP32-CAM-MB` (USB-UART qua `GPIO1`/`GPIO3`; project ESP-IDF đã khởi tạo đầy đủ trong `firmware/esp32-cam/`):
   ```bash
   cd firmware/esp32-cam
   idf.py set-target esp32
   idf.py build
   idf.py -p COMx flash monitor
   ```
-  Kỳ vọng: khởi tạo cảm biến camera thành công, không báo lỗi `camera init failed`.
+  Kỳ vọng: log `camera san sang (QVGA JPEG)` và dòng `frame buffer: PSRAM` hoặc `DRAM (khong co PSRAM)` khớp với board thật.
+  Nạp xong phải **rút `GPIO0` khỏi GND** rồi reset để chạy app (không vào bootloader).
+  Cũng phải đặt `Spot telemetry ESP32-CAM` → `CAM_ESPNOW_CHANNEL` bằng đúng kênh Wi-Fi mà `ESP32-S3` in ra lúc boot.
 
 ### 3.3. Cấu hình UART (`115200 bps`, `8N1`)
 
@@ -170,14 +172,19 @@ Vai trò: nhận lệnh `capture` qua UART từ `ESP32-S3`, chụp ảnh biển 
   ```
 - [ ] Đặt biển số mẫu trước ống kính và xác nhận phản hồi là đúng 1 dòng JSON kết thúc bằng `\n`:
   ```json
-  {"type":"ocr_result","req_id":"req_001","plate":"51A12345","conf":0.91}
+  {"type":"ocr_error","req_id":"req_001","error":"ocr_engine_unavailable","timeout":false}
   ```
+  **Đây là kết quả ĐÚNG ở trạng thái hiện tại**: chưa có engine OCR (xem
+  `firmware/esp32-cam/MODULE.md`), nên mọi `capture` trả `ocr_error` và
+  `ESP32-S3` rơi vào nhánh fallback RFID.
   Kiểm tra:
   - `req_id` được echo **chính xác** bằng `"req_001"`.
-  - `plate` đã bỏ khoảng trắng, độ dài `<= 16`.
-  - `conf` nằm trong `[0, 1]`.
-- [ ] Che ống kính / gây tối hoàn toàn rồi gửi `{"type":"capture","req_id":"req_002","flash":false}`: xác nhận trả về `ocr_error` đúng schema (hoặc `ocr_result` với `plate: ""` nếu cấu hình trả rỗng) và echo đúng `req_id: "req_002"`.
-- [ ] Gửi `{"type":"capture","req_id":"req_003","flash":true}`: xác nhận đèn Flash tích hợp bật khi chụp rồi tắt sau khi hoàn tất.
+  - `timeout` là `false` (không phải `ocr_timeout` — camera vẫn chụp được).
+  - Khi nào tích hợp engine OCR thật thì kỳ vọng đổi thành `ocr_result` với
+    `plate` đã bỏ khoảng trắng, độ dài `<= 16`, `conf` trong `[0, 1]`.
+- [ ] Che ống kính / gây tối hoàn toàn rồi gửi `{"type":"capture","req_id":"req_002","flash":false}`: xác nhận vẫn trả `ocr_error` và echo đúng `req_id: "req_002"`.
+- [ ] Gửi `{"type":"capture","req_id":"req_003","flash":true}`: xác nhận đèn Flash tích hợp (`GPIO4`) bật khi chụp rồi tắt sau khi hoàn tất.
+- [ ] Gửi frame sai (`{"type":"capture"}` thiếu `req_id`) và xác nhận **không** có phản hồi — camera bỏ qua frame không hợp lệ thay vì echo id rác.
 
 ### 3.4. Kết nối MQTT
 
@@ -206,14 +213,19 @@ Vai trò: chatbot ngoại tuyến kèm màn hình `2.7" MIPI`, nhận ngữ cả
   idf.py --version
   ```
   Kỳ vọng: chuỗi phiên bản bắt đầu bằng `ESP-IDF v5.5`.
-- [ ] Biên dịch và nạp firmware cùng tệp mô hình vào Flash/PSRAM (`[GIẢ ĐỊNH — cần xác minh]` vì project ESP-IDF chưa khởi tạo đầy đủ trong `firmware/esp32-p4-chatbot/`):
+- [ ] Biên dịch và nạp firmware (project ESP-IDF đã khởi tạo đầy đủ trong `firmware/esp32-p4-chatbot/`):
   ```bash
   cd firmware/esp32-p4-chatbot
   idf.py set-target esp32p4
   idf.py build
   idf.py -p COMx flash monitor
   ```
-  Kỳ vọng: nạp phân vùng mô hình thành công, log báo khởi tạo PSRAM và runtime `cactus` không lỗi cấp phát bộ nhớ.
+  Kỳ vọng đúng: `CONFIG_ESP32P4_REV_MIN_FULL=100` trong `sdkconfig` (rev 1.0).
+  Nếu giá trị là `301`, firmware đã build cho rev 3.1 và **sẽ từ chối boot** trên
+  board rev 1.0 — phải bật `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` (đã có trong
+  `sdkconfig.defaults`).
+  Firmware hiện **không nạp tệp mô hình nào**: chatbot chạy bằng luật, không dùng
+  LLM trên bo (xem `firmware/esp32-p4-chatbot/MODULE.md`).
 
 ### 4.3. Cấu hình UART (`115200 bps`, `8N1`)
 
@@ -223,15 +235,19 @@ Vai trò: chatbot ngoại tuyến kèm màn hình `2.7" MIPI`, nhận ngữ cả
   {"type":"ctx","free":4,"occupied":[1,2,3,5,6,7],"gate":"CLOSED","ts":1702000000}
   ```
   Kỳ vọng: chatbot trên `ESP32-P4` phản hồi đúng số chỗ trống (`4`) và danh sách ô đang có xe mà không cần Internet.
-- [ ] Kiểm tra luồng `tool_req` / `tool_res`: kích hoạt câu hỏi cần dữ liệu động trên `ESP32-P4`, xác nhận `ESP32-P4` phát frame đúng `contracts/uart-protocol/s3-p4.schema.json`:
+- [ ] Kiểm tra luồng `tool_req` / `tool_res`: hỏi `xe cua toi 51A12345 dau roi` trên `ESP32-P4`, xác nhận `ESP32-P4` phát frame đúng `contracts/uart-protocol/s3-p4.schema.json`:
   ```json
-  {"type":"tool_req","tool":"GET_SLOTS","arg":null,"req_id":"t_001"}
+  {"type":"tool_req","tool":"GET_SESSION","arg":"51A12345","req_id":"req_t0001"}
   ```
   Gửi lại:
   ```json
-  {"type":"tool_res","req_id":"t_001","ok":true,"data":{"free":4}}
+  {"type":"tool_res","req_id":"req_t0001","ok":true,"data":{"plate":"51A12345","slot_index":7}}
   ```
-  Kỳ vọng: `ESP32-P4` xử lý đúng `tool_res` khớp `req_id` và cập nhật câu trả lời trên màn hình.
+  Kỳ vọng: `ESP32-P4` in ra `Xe 51A12345 dang o vi tri so 7.` — `req_id` phải khớp
+  đúng thì câu trả lời mới được nhận (frame lệch `req_id` bị bỏ qua, không treo).
+  Nếu `ok:false` hoặc hết 2 s chờ, chatbot nói thật là chưa tra cứu được.
+  *(Hiện `ESP32-S3` trả `ok:false` với `reason:"not_implemented"` cho `CHECK_CARD`
+  và `GET_SESSION` vì S3 không gọi Supabase — xem `port_link_p4.c`.)*
 
 ### 4.4. Kết nối MQTT & Supabase
 

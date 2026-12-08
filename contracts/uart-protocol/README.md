@@ -62,7 +62,7 @@ Giao tiep giua 4 MCU su dung **NDJSON** (Newline-Delimited JSON, ket thuc bang `
 
 > `req_id` phai duy nhat va CAM **echo lai** trong moi cau tra loi — S3 dung no de khop phong vie.
 
-## 3. ESP32-S3 ↔ ESP32-P4 (Chatbot `cactus`)
+## 3. ESP32-S3 ↔ ESP32-P4 (Chatbot offline)
 
 **ESP32-S3 → ESP32-P4 (Context Injection — cap nhat so lieu thuc te):**
 ```json

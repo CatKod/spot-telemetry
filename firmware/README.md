@@ -6,8 +6,8 @@ Bốn node viết firmware:
 | :--- | :--- | :--- |
 | `stm32h7/` | STM32H7 | Doc 10 bo dò line IR, cam bien sieu am HC-SR04, the RFID RC522; dieu khien servo barrier + TFT 3.5"; gui frame NDJSON cho ESP32-S3 qua USART3. |
 | `esp32-s3-gateway/` | ESP32-S3 | MQTT Gateway trung tam. 3 UART (UART0↔H7, UART1↔CAM, UART2↔P4), MQTT client, quyet dinh mo/deny cong, phat `gate/event` + `slots/state` + `devices/heartbeat`. |
-| `esp32-cam/` | ESP32-CAM | Chup anh + OCR bien so, tra `ocr_result` / `ocr_error` cho S3. |
-| `esp32-p4-chatbot/` | ESP32-P4 | Chatbot offline `cactus`. Nhan `ctx` tu S3, sinh phan hoi, goi tool qua `tool_req`/`tool_res`. |
+| `esp32-cam/` | ESP32-CAM | Chup anh + OCR bien so, tra `ocr_result` / `ocr_error` cho S3. OCR engine hien la stub co y thuc (xem MODULE.md). |
+| `esp32-p4-chatbot/` | ESP32-P4 | Chatbot offline bang luat (khong LLM — `cactus` khong co build cho ESP32). Nhan `ctx` tu S3, goi tool qua `tool_req`/`tool_res`. |
 
 ## Kien truc trong repo nay
 
@@ -108,13 +108,15 @@ theo checklist `docs/hardware-bringup-checklist.md`.
 
 ### 4. ESP32-P4
 
-- [ ] Nap model `cactus` (~28–50 MB) vao Flash/PSRAM.
-- [ ] `ctx` tu S3 duoc ghep vao system prompt — hoi "con bao o trong?" va kiem
-      tra so o khop thuc te.
-- [ ] Model sinh `[CMD:GET_SLOTS]` -> P4 phai gui `tool_req` len S3 va nhan
-      `tool_res` -> gan ket qua vao phan hoi.
+- [ ] `ctx` tu S3 duoc cap nhat dung — hoi "con may cho trong?" va kiem tra so o
+      khop thuc te voi `free` trong frame.
+- [ ] Hoi "xe cua toi 51A12345 dau roi" -> P4 phai gui `tool_req GET_SESSION` len
+      S3 va nhan `tool_res` -> cau tra loi co so o.
+- [ ] Hoi "mo cong giup toi" -> P4 phai **tu choi** (chatbot khong dieu khien cong).
 - [ ] P4 **khong** duoc goi Supabase truc tiep (kiem tra bang cach tat
       internet rieng cho P4).
+- [ ] Xac nhan `sdkconfig` co `CONFIG_ESP32P4_REV_MIN_FULL=100` (rev 1.0) — neu la
+      `301` thi firmware se tu choi boot tren board rev 1.0.
 
 ### 5. End-to-end (Bucoc 4)
 
@@ -125,12 +127,17 @@ theo checklist `docs/hardware-bringup-checklist.md`.
       hang doi fallback tren Web Admin.
 - [ ] The Master -> cong mo du bai day.
 
-## Viec con lai (khong lam duoc o Bước 2)
+## Viec con lai
 
-1. **Viet `port/` cho tung node** — HAL that cho STM32H7 (GPIO/ADC/TIM/SPI/USART/DMA)
-   va ESP-IDF cho S3/CAM/P4. Can toolchain ARM + ESP-IDF.
-2. **Build system** — `CMakeLists.txt` cho STM32H7 (HAL Cube + FreeRTOS) va
-   `CMakeLists.txt`/Kconfig cho ESP-IDF.
+1. **Viet `port/` cho STM32H7** — HAL that (GPIO/ADC/TIM/SPI/USART/DMA). Can
+   toolchain ARM. *S3, CAM, P4 da co build ESP-IDF that.*
+2. **Build system STM32H7** — `CMakeLists.txt` (HAL Cube + FreeRTOS). *Ba node
+   ESP32 da co `CMakeLists.txt` + Kconfig.*
 3. **MQTT TLS + WiFi** tren S3.
-4. **OCR that tren ESP32-CAM** — ESP-DL hoac TensorFlow Lite Micro.
-5. **Model `cactus`** cho P4 + co su bien dich offline.
+4. **OCR that tren ESP32-CAM** — chua co engine nao cho ESP32 classic; hien
+   `cam_port_ocr_read` tra false va sinh `ocr_error` (fallback RFID).
+5. **~~Model `cactus` cho P4~~** — da kiem chung va loai bo: `cactus` khong phat
+   hanh build cho ESP32/Xtensa/riscv32. P4 dung chatbot luat. Chi tiet:
+   `firmware/esp32-p4-chatbot/MODULE.md`.
+6. **Man hinh MIPI-DSI 2.8" (ST7701S 480x640 1 lane) + cam ung CST826** tren P4 —
+   chua khoi tao driver.
