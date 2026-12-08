@@ -329,7 +329,7 @@ void app_gateway_run(void) {
         /* 3. P4 — tool_req can duoc tra loi bang tool_res */
         while (port_link_p4_poll(&frame)) {
             if (frame.type == NDJSON_TOOL_REQ) {
-                (void)port_link_p4_answer_tool(frame.tool, frame.arg);
+                (void)port_link_p4_answer_tool(frame.req_id, frame.tool, frame.arg);
             }
         }
 

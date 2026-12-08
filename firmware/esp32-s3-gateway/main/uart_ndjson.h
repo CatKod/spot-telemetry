@@ -94,8 +94,6 @@ typedef struct {
     bool ok;
 } ndjson_frame_t;
 
-#define PARKING_NDJSON_MAX_OCCUPIED 10
-
 /**
  * Read a frame from a buffer line (null terminated).
  *
