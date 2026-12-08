@@ -8,10 +8,16 @@ idf_component_register(
         "chatbot_parse.c"
         "chatbot_link.c"
         "chatbot_console.c"
+        "port_display.c"
+        "ui_p4.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
         nvs_flash
         esp_driver_uart
         esp_driver_usb_serial_jtag
         esp_timer
+        esp_lcd
+        esp_hw_support
+        esp_mm
+        espressif__esp_lcd_st7701
 )

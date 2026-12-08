@@ -1,0 +1,7 @@
+dependencies:
+  idf: ">=5.5"
+  # ST7701S qua MIPI-DSI. Component hỗ trợ cả RGB lẫn MIPI; ta dùng đường MIPI.
+  # Version 1.1.x là bản đã kiểm chứng chạy trên WLK2802MIPI-15P-V2.
+  espressif/esp_lcd_st7701: "^1.1.2"
+  # LVGL 9.2.2 khớp với bản đã chạy thật trên board này (D:\Esp32_Project\mipi_dsi).
+  lvgl/lvgl: "~9.2.2"

@@ -28,3 +28,21 @@ CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
 # ESP32-C6 / Ethernet path matters more than flash headroom.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# LVGL 9.2.2 cho man hinh MIPI-DSI. Tam nen la RGB888 (V2 cua
+# WLK2802MIPI-15P-V2), nen color depth phai la 24 — neu de 16 thi mau bi
+# luong tu hoa sai va `lv_display_set_color_format(RGB888)` se xung dot voi
+# draw buffer.
+CONFIG_LV_CONF_SKIP=y
+CONFIG_LV_COLOR_DEPTH_24=y
+CONFIG_LV_MEM_SIZE_KILOBYTES=64
+CONFIG_LV_DEF_REFR_PERIOD=33
+
+# Font co ban cho o do va tieu de. Khong bat font tieng Viet vi ESP-IDF chi
+# nhung Montserrat latin — chu co dau se thieu glyph, nen UI dung ASCII.
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_14=y
+
+# DMA2D chep draw buffer sang framebuffer: bat buoc de 73 Hz khong dot CPU.
+CONFIG_SOC_DMA2D_SUPPORTED=y
+
