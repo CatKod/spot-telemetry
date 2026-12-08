@@ -1,0 +1,30 @@
+# ESP32-P4 rev 1.0 (JC-ESP32P4-M3-DEV). ESP-IDF v5.5 is required: v6.0 drops
+# support for revisions below 3.0 entirely.
+CONFIG_IDF_TARGET="esp32p4"
+
+# Rev 1.0 and rev >= 3.0 are MUTUALLY EXCLUSIVE in ESP-IDF v5.5
+# (components/esp_hw_support/port/esp32p4/Kconfig.hw_support). Without this
+# switch the "Rev v1.0" minimum option does not even appear, and the build
+# defaults to rev 3.1 — a binary that refuses to boot on this board.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+
+# Console and question input both go over USB-Serial-JTAG so UART2 stays free
+# for the ESP32-S3 link.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_UART_DEFAULT=n
+
+# 32 MB PSRAM on this board; kept mostly free for the MIPI-DSI framebuffer.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_200M=y
+
+CONFIG_FREERTOS_HZ=1000
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+
+# Two OTA slots: the display unit is wall-mounted, so reflashing over the
+# ESP32-C6 / Ethernet path matters more than flash headroom.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
