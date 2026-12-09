@@ -19,6 +19,18 @@
 - Repo `cactus` không chứa mã nguồn C/C++ của engine (chỉ tải binary dựng sẵn).
 - Không runtime LLM chuẩn nào (`llama.cpp`, `esp-dl`, `TFLite Micro`, `microTVM`)
   chạy được LLM tiếng Việt trên P4 rev 1.0 trong 32 MB PSRAM.
+- **Đo thực nghiệm 2026-12-09:** chạy `cactus-compute 4.3.1` + `needle3.cact`
+  trên PC với đúng 5 tool của dự án, 16 câu tiếng Anh → chọn đúng tool 7/12,
+  từ chối đúng 1/4, **3 câu nguy hiểm** (gọi tool khi phải refuse), và
+  `needle3.cact` 20 layer = **33.7 MB — lớn hơn toàn bộ 16 MB flash của P4**.
+  Chi tiết: `.work/research-p4-runtime.md` mục Q1.5; harness chạy lại được:
+  `tools/bench-needle-p4.py`.
+
+> Lưu ý về một kết luận trước đây: "cactus không hỗ trợ ESP32" là **quá mạnh**.
+> Chính xác hơn: không có *binary phát hành* cho ESP32, nhưng có *đường port*
+> được tài liệu hoá (blog "Porting Needle 3": 581 tensor, prompt wire format,
+> ladder rule, acceptance test cosine > 0.999). Port là khả thi về kỹ thuật;
+> nó chỉ không đáng cho bài toán này — xem số đo ở trên.
 
 Chi tiết đầy đủ + nguồn: `.work/research-p4-runtime.md`.
 
