@@ -163,6 +163,31 @@ Vai trò: nhận lệnh `capture` qua UART từ `ESP32-S3`, chụp ảnh biển 
   Nạp xong phải **rút `GPIO0` khỏi GND** rồi reset để chạy app (không vào bootloader).
   Cũng phải đặt `Spot telemetry ESP32-CAM` → `CAM_ESPNOW_CHANNEL` bằng đúng kênh Wi-Fi mà `ESP32-S3` in ra lúc boot.
 
+### 3.2b. Kiểm tra board một mình (chưa có `ESP32-S3`)
+
+Node CAM bình thường chỉ chờ frame `capture` từ `ESP32-S3`, nên **khi chưa có
+S3 nạp xong board sẽ im lặng** — không xem được ảnh, không phát hiện được
+brownout. Chế độ bench (`CONFIG_CAM_BENCH_MODE`, bật mặc định) phát Wi-Fi AP
+riêng để kiểm tra bằng điện thoại. Chi tiết: `docs/esp32-cam-bench-mode.md`.
+
+- [ ] Nối Wi-Fi `spot-cam` / `spotcam123`, mở `http://192.168.4.1/`.
+- [ ] Bấm **"Sức khoẻ"**, đọc `psram`:
+  - `"present"` → board có PSRAM, chụp được VGA.
+  - `"absent"` → đã kiểm tra, không có PSRAM, giữ QVGA.
+  - `"unknown_disabled"` → build chưa bật `CONFIG_SPIRAM`, **chưa thể biết**.
+    Bật rồi build lại trước khi kết luận.
+- [ ] Chụp 20 lần không flash, rồi 20 lần có flash, đọc lại `/health`:
+  `brownout_count` phải bằng `0`. Khác `0` → cần nguồn 5V riêng hoặc tụ
+  `470 µF` gần chân `5V` (xem mục 3.1).
+- [ ] Đặt biển số mẫu ở đúng **45 cm** (khoảng cách `HC-SR04` sẽ báo có xe),
+  chụp và xem ảnh có phân biệt được ký tự không. **Ghi kết quả vào bảng cuối
+  tài liệu** — đây là câu hỏi không thể trả lời bằng tài liệu.
+- [ ] Nếu không đọc được: giảm `jpeg_quality` 12 → 8 trước, rồi mới đổi
+  `FRAMESIZE_QVGA` → `FRAMESIZE_VGA` (chỉ khi `psram` = `present`).
+- [ ] Kiểm tra xong thì **tắt `CONFIG_CAM_BENCH_MODE`** rồi build lại trước khi
+  ghép vào hệ thống: bench và ESP-NOW dùng chung radio nên khi bench bật,
+  ESP-NOW không được khởi tạo.
+
 ### 3.3. Cấu hình UART (`115200 bps`, `8N1`)
 
 - [ ] Nối USB-UART `3.3V` vào cổng UART giao tiếp với `ESP32-S3` (theo `docs/pinout-diagram.md`, lưu ý tháo dây UART nếu dùng phương án dự phòng trùng chân nạp code).

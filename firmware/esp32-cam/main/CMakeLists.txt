@@ -3,9 +3,11 @@ idf_component_register(
         "main.c"
         "app_cam.c"
         "cam_core.c"
+        "cam_health.c"
         "cam_link.c"
         "cam_port_capture.c"
         "cam_port_ocr.c"
+        "cam_port_bench.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
         nvs_flash
@@ -14,5 +16,7 @@ idf_component_register(
         esp_event
         esp_driver_uart
         esp_driver_gpio
+        esp_http_server
+        esp_timer
         esp32-camera
 )
