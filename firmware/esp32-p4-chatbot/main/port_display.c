@@ -1,14 +1,22 @@
 /**
  * @file port_display.c
- * @brief MIPI-DSI + LVGL cho tam nen 2.8" ST7701S 480x640 tren ESP32-P4.
+ * @brief MIPI-DSI + LVGL cho panel JD9365 10.1" 800x1280 trên ESP32-P4.
  *
- * Nguon tham chieu da chay that: `D:\Esp32_Project\mipi_dsi` (cung board
- * JC-ESP32P4-M3-DEV, cung tam nen). Cac con so duoi day chep nguyen tu do,
- * khong phai gia dinh:
- *   DPI clock 16 MHz, H 4/20/10, V 4//bp14/fp8, 1 lane 500 Mbps, RGB888.
- *   Refresh = 16e6 / (4+20+10+480) / (4+14+8+640) = 73 Hz.
+ * Toàn bộ thông số dưới đây lấy từ driver hãng đi kèm board, không phải suy đoán:
+ *   `D:\Esp32\JC-ESP32P4-M3-DEV\1-Demo\ARDUINO-DEMO\jc_esp32p4_m3_lvgl_v8\`
+ *     - `src/lcd/esp_lcd_jd9365_10_1.h` -> macro bus/DPI
+ *     - `src/lcd/esp_lcd_jd9365_10_1.c` -> bảng lệnh init của nhà sản xuất
+ *     - `pins_config.h`                 -> LCD_RST -1 (reset mềm), H_RES/V_RES
  *
- * Khong co PCA9536: V2 cua tam nen khong gan IC mo rong, backlight noi thang.
+ * ĐÍNH CHÍNH 2026-12-09 — vì sao màn hình trước đó không lên hình:
+ *   Firmware cũ cấu hình ST7701S 480x640 RGB888, 1 lane 500 Mbps, DPI 16 MHz.
+ *   Board này gắn panel JD9365 800x1280 RGB565 cần 2 lane 1500 Mbps, DPI 80 MHz.
+ *   Sai cả 4 thông số (driver, độ phân giải, số lane, định dạng màu) nên không
+ *   có tín hiệu nào khớp. Toàn bộ tài liệu hãng không nhắc ST7701 lần nào.
+ *
+ * Backlight: panel này điều khiển độ sáng qua I2C (0x45, thanh ghi 0x96) chứ
+ * không phải GPIO. Không bật backlight thì panel vẫn "chạy" nhưng đen thui —
+ * đây là lý do thứ hai khiến màn hình trông như không hoạt động.
  */
 
 #include "port_display.h"
@@ -16,117 +24,86 @@
 #include <string.h>
 
 #include "driver/gpio.h"
+#include "driver/i2c_master.h"
 #include "esp_check.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
+#include "esp_lcd_jd9365_10_1.h"
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_panel_ops.h"
-#include "esp_lcd_st7701.h"
 #include "esp_ldo_regulator.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "esp_heap_caps.h"
 
 static const char *TAG = "p4_display";
 
 /**
- * Thoat som khi mot buoc khoi tao that bai.
- * Dung macro rieng thay vi `ESP_RETURN_ON_ERROR` de khong phai lap lai TAG +
- * format o moi loi goi.
+ * Thoát sớm khi một bước khởi tạo thất bại.
+ * Dùng macro riêng thay vì `ESP_RETURN_ON_ERROR` để không phải lặp lại TAG +
+ * format ở mỗi lời gọi.
  */
-#define LCD_CHECK(expr)                                              \
-    do {                                                             \
-        esp_err_t err_ = (expr);                                     \
-        if (err_ != ESP_OK) {                                         \
-            ESP_LOGE(TAG, "%s that bai: %s", #expr, esp_err_to_name(err_)); \
-            return false;                                            \
-        }                                                            \
+#define LCD_CHECK(expr)                                                       \
+    do {                                                                      \
+        esp_err_t err_ = (expr);                                              \
+        if (err_ != ESP_OK) {                                                 \
+            ESP_LOGE(TAG, "%s that bai: %s", #expr, esp_err_to_name(err_));    \
+            return false;                                                     \
+        }                                                                     \
     } while (0)
 
-/* --- Thong so tam nen (WLK2802MIPI-15P-V2) ------------------------------- */
+/* --- Thông số tấm nền (JD9365 10.1", 800x1280) --------------------------- */
 
-#define LCD_DPI_CLK_MHZ 16
-#define LCD_LANE_NUM 1
-#define LCD_LANE_BITRATE_MBPS 500
+/* JD9365_PANEL_BUS_DSI_2CH_CONFIG(): 2 lane, 1500 Mbps/lane. */
+#define LCD_LANE_NUM 2
+#define LCD_LANE_BITRATE_MBPS 1500
 
-#define LCD_HSYNC 4
+/* JD9365_800_1280_PANEL_60HZ_DPI_CONFIG(): DPI 80 MHz. */
+#define LCD_DPI_CLK_MHZ 80
+
+/*
+ * Video timing PHẢI khớp đúng bản chạy được của hãng
+ * (`xiaozhi-esp32/main/boards/guition-jc-esp32p4-m3-dev/esp32p4-m3-dev.cc`):
+ *   hsync_pulse_width=20, hsync_back_porch=20, hsync_front_porch=40
+ *   vsync_pulse_width=10, vsync_back_porch=4,  vsync_front_porch=30
+ *
+ * LƯU Ý: macro `JD9365_800_1280_PANEL_60HZ_DPI_CONFIG()` trong driver hãng
+ * Arduino lại ghi vsync_pulse_width=4, vsync_back_porch=10 — NGƯỢC với bản
+ * chạy được của xiaozhi. Bản xiaozhi là bản đã chạy thật trên board này; lấy
+ * theo nó. Đảo hai số này làm panel không bắt được VSYNC.
+ */
+#define LCD_HSYNC 20
 #define LCD_HBP 20
-#define LCD_HFP 10
-#define LCD_VSYNC 4
-#define LCD_VBP 14
-#define LCD_VFP 8
+#define LCD_HFP 40
+#define LCD_VSYNC 10
+#define LCD_VBP 4
+#define LCD_VFP 30
 
-/* LDO chan 3 = VDD_MIPI_DPHY, bat buoc 2.5 V truoc khi dung DSI. */
+/* LDO chân 3 = VDD_MIPI_DPHY, bắt buộc 2.5 V trước khi dùng DSI. */
 #define LCD_PHY_LDO_CHAN 3
 #define LCD_PHY_LDO_MV 2500
 
 /*
- * Bang lenh khoi tao ST7701S.
- *
- * Day KHONG phai bang lenh mac dinh cua component (mac dinh la 480x360 2 lane,
- * chep nguyen se khong len hinh). Bang nay lay tu project da chay that tren
- * dung tam nen nay, kem theo vendor config bang tay cua nha cung cap.
+ * Backlight qua I2C: chip đèn nền ở địa chỉ 7-bit 0x45, thanh ghi 0x96.
+ * Panel 10.1" (101M / 10.1-DSI-TOUCH-A) dùng 0x96; bản biến thể dùng 0x86.
+ * Bus I2C này là I2C_NUM_1 — cùng bus với ES8311 nhưng khác thiết bị.
  */
-static const st7701_lcd_init_cmd_t s_lcd_init_cmds[] = {
-    /* Command2 BK3: mo khoa bank lenh */
-    {0xFF, (uint8_t[]){0x77, 0x01, 0x00, 0x00, 0x13}, 5, 0},
-    {0xEF, (uint8_t[]){0x08}, 1, 0},
+#define LCD_BL_I2C_PORT I2C_NUM_1
+#define LCD_BL_I2C_SDA 7
+#define LCD_BL_I2C_SCL 8
+#define LCD_BL_I2C_ADDR 0x45
+#define LCD_BL_REG 0x96
+#define LCD_BL_LEVEL_ON 100
 
-    /* BK0: line / porch / frame rate */
-    {0xFF, (uint8_t[]){0x77, 0x01, 0x00, 0x00, 0x10}, 5, 0},
-    {0xC0, (uint8_t[]){0x4f, 0x00}, 2, 0},  /* so dong hien thi */
-    {0xC1, (uint8_t[]){0x10, 0x0c}, 2, 0},  /* porch */
-    {0xC2, (uint8_t[]){0x07, 0x14}, 2, 0},  /* dao dau + frame rate */
-    {0xCC, (uint8_t[]){0x10}, 1, 0},
-    /* Gamma duong / am */
-    {0xB0, (uint8_t[]){0x0a, 0x18, 0x1e, 0x12, 0x16, 0x0c, 0x0e, 0x0d, 0x0c, 0x29, 0x06, 0x14, 0x13, 0x29,
-                       0x33, 0x1c}, 16, 0},
-    {0xB1, (uint8_t[]){0x0a, 0x19, 0x21, 0x0a, 0x0c, 0x00, 0x0c, 0x03, 0x03, 0x23, 0x01, 0x0e, 0x0c, 0x27,
-                       0x2b, 0x1c}, 16, 0},
-
-    /* BK1: dien ap / timing nguon */
-    {0xFF, (uint8_t[]){0x77, 0x01, 0x00, 0x00, 0x11}, 5, 0},
-    {0xB0, (uint8_t[]){0x5d}, 1, 0},  /* Vop */
-    {0xB1, (uint8_t[]){0x61}, 1, 0},  /* VCOM */
-    {0xB2, (uint8_t[]){0x84}, 1, 0},  /* VGH */
-    {0xB3, (uint8_t[]){0x80}, 1, 0},
-    {0xB5, (uint8_t[]){0x4d}, 1, 0},  /* VGL */
-    {0xB7, (uint8_t[]){0x85}, 1, 0},
-    {0xB8, (uint8_t[]){0x20}, 1, 0},
-    {0xC1, (uint8_t[]){0x78}, 1, 0},
-    {0xC2, (uint8_t[]){0x78}, 1, 0},
-    {0xD0, (uint8_t[]){0x88}, 1, 0},  /* MIPI setting */
-
-    /* GIP code */
-    {0xE0, (uint8_t[]){0x00, 0x00, 0x02}, 3, 0},
-    {0xE1, (uint8_t[]){0x06, 0xa0, 0x08, 0xa0, 0x05, 0xa0, 0x07, 0xa0, 0x00, 0x44, 0x44}, 11, 0},
-    {0xE2, (uint8_t[]){0x20, 0x20, 0x44, 0x44, 0x96, 0xa0, 0x00, 0x00, 0x96, 0xa0, 0x00, 0x00}, 12, 0},
-    {0xE3, (uint8_t[]){0x00, 0x00, 0x22, 0x22}, 4, 0},
-    {0xE4, (uint8_t[]){0x44, 0x44}, 2, 0},
-    {0xE5, (uint8_t[]){0x0d, 0x91, 0xa0, 0xa0, 0x0f, 0x93, 0xa0, 0xa0, 0x09, 0x8d, 0xa0, 0xa0, 0x0b, 0x8f,
-                       0xa0, 0xa0}, 16, 0},
-    {0xE6, (uint8_t[]){0x00, 0x00, 0x22, 0x22}, 4, 0},
-    {0xE7, (uint8_t[]){0x44, 0x44}, 2, 0},
-    {0xE8, (uint8_t[]){0x0c, 0x90, 0xa0, 0xa0, 0x0e, 0x92, 0xa0, 0xa0, 0x08, 0x8c, 0xa0, 0xa0, 0x0a, 0x8e,
-                       0xa0, 0xa0}, 16, 0},
-    {0xE9, (uint8_t[]){0x36, 0x00}, 2, 0},
-    {0xEB, (uint8_t[]){0x00, 0x01, 0xe4, 0xe4, 0x44, 0x88, 0x40}, 7, 0},
-    {0xED, (uint8_t[]){0xff, 0x45, 0x67, 0xfa, 0x01, 0x2b, 0xcf, 0xff, 0xff, 0xfc, 0xb2, 0x10, 0xaf, 0x76,
-                       0x54, 0xff}, 16, 0},
-    {0xEF, (uint8_t[]){0x10, 0x0d, 0x04, 0x08, 0x3f, 0x1f}, 6, 0},
-
-    /* BK0: dong bank lenh */
-    {0xFF, (uint8_t[]){0x77, 0x01, 0x00, 0x00, 0x00}, 5, 0},
-};
-
-/* --- Trang thai --------------------------------------------------------- */
+/* --- Trạng thái --------------------------------------------------------- */
 
 static lv_display_t *s_display;
 static esp_lcd_panel_handle_t s_panel;
 static SemaphoreHandle_t s_lvgl_mutex;
 static esp_timer_handle_t s_tick_timer;
+static i2c_master_bus_handle_t s_i2c_bus;
 
 /* --- Callback LVGL ------------------------------------------------------ */
 
@@ -136,7 +113,7 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 }
 
 static bool on_color_trans_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata,
-                               void *user_ctx) {
+                                void *user_ctx) {
     lv_display_flush_ready((lv_display_t *)user_ctx);
     return false;
 }
@@ -152,9 +129,15 @@ static void lvgl_task(void *arg) {
         } else {
             wait_ms = 10;
         }
-        /* San 2 ms de LVGL khong dot CPU; tran 500 ms de UI van thuc. */
-        if (wait_ms < 2) {
-            wait_ms = 2;
+        /*
+         * Sàn 20 ms, không phải 2 ms: task này chạy cùng core với task IDLE và
+         * task watchdog. Delay quá ngắn làm IDLE0 không được chạy đủ lâu, và
+         * watchdog bắn "IDLE0 did not reset" — đúng như log 2026-12-09 13:31.
+         * 20 ms vẫn cho UI ~50 nhịp/giây, thừa cho một màn hình tĩnh như bảng
+         * trạng thái + khung chat.
+         */
+        if (wait_ms < 20) {
+            wait_ms = 20;
         }
         if (wait_ms > 500) {
             wait_ms = 500;
@@ -163,7 +146,7 @@ static void lvgl_task(void *arg) {
     }
 }
 
-/* --- Khoi tao ----------------------------------------------------------- */
+/* --- Khởi tạo ----------------------------------------------------------- */
 
 static bool phy_power_on(void) {
     esp_ldo_channel_handle_t ldo = NULL;
@@ -171,7 +154,7 @@ static bool phy_power_on(void) {
         .chan_id = LCD_PHY_LDO_CHAN,
         .voltage_mv = LCD_PHY_LDO_MV,
     };
-    /* LDO giu nguyen suot doi, khong giai phong handle la chu dich. */
+    /* LDO giữ nguyên suốt đời, không giải phóng handle là chủ đích. */
     esp_err_t err = esp_ldo_acquire_channel(&cfg, &ldo);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "cap nguon MIPI PHY that bai (%s)", esp_err_to_name(err));
@@ -179,6 +162,82 @@ static bool phy_power_on(void) {
     }
     ESP_LOGI(TAG, "MIPI PHY da co nguon (LDO%d @ %d mV)", LCD_PHY_LDO_CHAN, LCD_PHY_LDO_MV);
     return true;
+}
+
+/**
+ * Tạo bus I2C1 dùng chung cho chip đèn nền (0x45).
+ *
+ * BẮT BUỘC gọi trước `esp_lcd_new_panel_jd9365`: driver hãng tự bật đèn nền
+ * bên trong hàm đó bằng `i2c_master_get_bus_handle(1, ...)`, tức nó *lấy* bus
+ * đã tồn tại chứ không tự tạo. Thiếu bus thì handle là NULL và mọi lệnh I2C
+ * sau đó trả `ESP_ERR_INVALID_STATE` — log 2026-12-09 13:31 đúng hiện tượng này.
+ *
+ * Không tự gửi lệnh bật đèn ở đây: driver đã gửi (0x95/0x96 với 0x11, 0x17,
+ * 0x00, 0xFF). Gửi trùng chỉ làm panel nhận hai chuỗi lệnh chồng nhau.
+ */
+static bool i2c_bus_init(void) {
+    if (s_i2c_bus != NULL) {
+        return true;
+    }
+    const i2c_master_bus_config_t bus_cfg = {
+        .i2c_port = LCD_BL_I2C_PORT,
+        .sda_io_num = LCD_BL_I2C_SDA,
+        .scl_io_num = LCD_BL_I2C_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = 1,
+    };
+    esp_err_t err = i2c_new_master_bus(&bus_cfg, &s_i2c_bus);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "khong tao duoc bus I2C%d cho den nen (%s)", (int)LCD_BL_I2C_PORT,
+                 esp_err_to_name(err));
+        s_i2c_bus = NULL;
+        return false;
+    }
+    ESP_LOGI(TAG, "buoc 0/5: bus I2C%d san sang (SDA=%d SCL=%d)", (int)LCD_BL_I2C_PORT,
+             LCD_BL_I2C_SDA, LCD_BL_I2C_SCL);
+    return true;
+}
+
+/**
+ * Quét bus I2C1 để biết chip nào thật sự đáp lời.
+ *
+ * Vì sao cần: nếu chip đèn nền không trả lời ở 0x45 thì màn hình sẽ tối dù DSI
+ * hoàn toàn đúng — và không có cách nào phân biệt "sai địa chỉ", "sai chân bus"
+ * hay "panel không có điện" nếu không quét. Log này là bằng chứng, không phải
+ * chẩn đoán suy đoán.
+ *
+ * Các địa chỉ đáng chú ý:
+ *   0x18  ES8311 audio codec
+ *   0x45  chip đèn nền 101M / 10.1-DSI-TOUCH-A
+ *   0x5D  GT911 touch (địa chỉ thay thế: 0x14)
+ */
+static void i2c_scan_bus(void) {
+    if (s_i2c_bus == NULL) {
+        return;
+    }
+    int found = 0;
+    for (uint8_t addr = 0x08; addr < 0x78; addr++) {
+        /* probe: chỉ cần biết có ACK hay không, không đọc dữ liệu. */
+        if (i2c_master_probe(s_i2c_bus, addr, 50) == ESP_OK) {
+            const char *name = "";
+            if (addr == 0x18) {
+                name = " (ES8311 audio)";
+            } else if (addr == 0x45) {
+                name = " (den nen)";
+            } else if (addr == 0x5D || addr == 0x14) {
+                name = " (GT911 touch)";
+            }
+            ESP_LOGI(TAG, "I2C1 thay thiet bi 0x%02X%s", addr, name);
+            found++;
+        }
+    }
+    if (found == 0) {
+        ESP_LOGE(TAG, "I2C1 KHONG thay thiet bi nao — kiem tra chan SDA=%d SCL=%d va nguon panel",
+                 LCD_BL_I2C_SDA, LCD_BL_I2C_SCL);
+    } else {
+        ESP_LOGI(TAG, "I2C1: %d thiet bi", found);
+    }
 }
 
 bool p4_display_init(void) {
@@ -190,7 +249,21 @@ bool p4_display_init(void) {
         return false;
     }
 
-    /* 1. DSI bus: 1 lane, 500 Mbps. sai lane -> man trang. */
+    /*
+     * 0. Bus I2C1 PHẢI có trước khi tạo panel.
+     *
+     * Driver JD9365 (bản hãng) tự bật đèn nền ngay trong `esp_lcd_new_panel_jd9365`
+     * bằng `i2c_master_get_bus_handle(1, ...)` — nó lấy bus đã tồn tại, không tự
+     * tạo. Nếu bus chưa có thì handle trả NULL và mọi lệnh I2C sau đó thất bại
+     * (`this port has not been initialized`), đèn nền không bao giờ sáng.
+     */
+    if (!i2c_bus_init()) {
+        ESP_LOGE(TAG, "khong co bus I2C1; den nen se khong bat duoc");
+    } else {
+        i2c_scan_bus();
+    }
+
+    /* 1. DSI bus: 2 lane, 1500 Mbps — sai số lane là màn hình trắng. */
     esp_lcd_dsi_bus_handle_t dsi_bus = NULL;
     const esp_lcd_dsi_bus_config_t bus_cfg = {
         .bus_id = 0,
@@ -200,7 +273,7 @@ bool p4_display_init(void) {
     };
     LCD_CHECK(esp_lcd_new_dsi_bus(&bus_cfg, &dsi_bus));
 
-    /* 2. DBI IO: gui lenh khoi tao qua kenh dieu khien. */
+    /* 2. DBI IO: gửi lệnh khởi tạo qua kênh điều khiển. */
     esp_lcd_panel_io_handle_t dbi_io = NULL;
     const esp_lcd_dbi_io_config_t dbi_cfg = {
         .virtual_channel = 0,
@@ -209,14 +282,14 @@ bool p4_display_init(void) {
     };
     LCD_CHECK(esp_lcd_new_panel_io_dbi(dsi_bus, &dbi_cfg, &dbi_io));
 
-    /* 3. DPI panel: 480x640 RGB888 @ 16 MHz. */
+    /* 3. DPI panel: 800x1280 RGB565 @ 80 MHz (JD9365_800_1280_..._60HZ). */
     esp_lcd_dpi_panel_config_t dpi_cfg = {
         .virtual_channel = 0,
         .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
         .dpi_clock_freq_mhz = LCD_DPI_CLK_MHZ,
-        .pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB888,
-        .in_color_format = LCD_COLOR_FMT_RGB888,
-        .out_color_format = LCD_COLOR_FMT_RGB888,
+        .pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565,
+        .in_color_format = LCD_COLOR_FMT_RGB565,
+        .out_color_format = LCD_COLOR_FMT_RGB565,
         .num_fbs = 1,
         .video_timing = {
             .h_size = P4_LCD_H_RES,
@@ -231,37 +304,44 @@ bool p4_display_init(void) {
         .flags.use_dma2d = true,
     };
 
-    st7701_vendor_config_t vendor_cfg = {
+    jd9365_vendor_config_t vendor_cfg = {
         .mipi_config =
             {
                 .dsi_bus = dsi_bus,
                 .dpi_config = &dpi_cfg,
+                .lane_num = LCD_LANE_NUM,
             },
         .flags =
             {
-                /* Bat buoc: khong co co nay component se dung duong RGB. */
+                /* Bắt buộc: không có cờ này component sẽ dùng đường RGB. */
                 .use_mipi_interface = 1,
             },
-        .init_cmds = s_lcd_init_cmds,
-        .init_cmds_size = sizeof(s_lcd_init_cmds) / sizeof(s_lcd_init_cmds[0]),
+        /* NULL = dùng bảng lệnh init của nhà sản xuất trong driver. */
+        .init_cmds = NULL,
+        .init_cmds_size = 0,
     };
 
     const esp_lcd_panel_dev_config_t panel_cfg = {
-        /* V2 khong co PCA9536 nen reset di qua FFC, khong co GPIO rieng. */
+        /* Hãng để LCD_RST = -1: reset đi qua đường mềm (SWRESET). */
         .reset_gpio_num = -1,
         .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
-        .bits_per_pixel = 24,
+        /* RGB565 = 16 bit. */
+        .bits_per_pixel = 16,
         .vendor_config = &vendor_cfg,
     };
 
-    LCD_CHECK(esp_lcd_new_panel_st7701(dbi_io, &panel_cfg, &s_panel));
+    LCD_CHECK(esp_lcd_new_panel_jd9365(dbi_io, &panel_cfg, &s_panel));
     LCD_CHECK(esp_lcd_panel_reset(s_panel));
     LCD_CHECK(esp_lcd_panel_init(s_panel));
-    /* ST7701 can ra khoi sleep truoc khi bat hien thi. */
-    LCD_CHECK(esp_lcd_panel_disp_sleep(s_panel, false));
-    LCD_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
 
-    /* 4. LVGL. */
+    /*
+     * 4. Đèn nền: driver hãng đã bật trong `esp_lcd_new_panel_jd9365` ở bước 3
+     * (gửi 0x95/0x96 qua I2C1). Không gửi lại — hai chuỗi lệnh chồng nhau làm
+     * độ sáng không xác định.
+     */
+    ESP_LOGI(TAG, "buoc 4/5: den nen do driver JD9365 bat (I2C1 @ 0x%02X)", LCD_BL_I2C_ADDR);
+
+    /* 5. LVGL. */
     lv_init();
 
     s_display = lv_display_create(P4_LCD_H_RES, P4_LCD_V_RES);
@@ -270,9 +350,9 @@ bool p4_display_init(void) {
         return false;
     }
     lv_display_set_user_data(s_display, s_panel);
-    lv_display_set_color_format(s_display, LV_COLOR_FORMAT_RGB888);
+    lv_display_set_color_format(s_display, LV_COLOR_FORMAT_RGB565);
 
-    /* Draw buffer 1/10 man hinh, 2 buffer trong PSRAM: 480*64*3 = 92 KB moi cai. */
+    /* Draw buffer 1/10 màn hình, 2 buffer trong PSRAM: 800*128*2 = 204 KB mỗi cái. */
     const size_t buf_bytes = P4_LCD_H_RES * (P4_LCD_V_RES / 10) * sizeof(lv_color_t);
     void *buf1 = heap_caps_malloc(buf_bytes, MALLOC_CAP_SPIRAM);
     void *buf2 = heap_caps_malloc(buf_bytes, MALLOC_CAP_SPIRAM);
@@ -290,7 +370,7 @@ bool p4_display_init(void) {
     };
     LCD_CHECK(esp_lcd_dpi_panel_register_event_callbacks(s_panel, &cbs, s_display));
 
-    /* 5. Tick 2 ms + task LVGL. */
+    /* 6. Tick 2 ms + task LVGL. */
     const esp_timer_create_args_t tick_args = {
         .callback = lvgl_tick_cb,
         .name = "lvgl_tick",
@@ -303,14 +383,24 @@ bool p4_display_init(void) {
         ESP_LOGE(TAG, "khong tao duoc mutex LVGL");
         return false;
     }
+
+    /* Task LVGL CHƯA chạy: xem `p4_display_start()`. UI phải dựng xong trước. */
+    ESP_LOGI(TAG, "buoc 5/5: man hinh san sang: %dx%d RGB565, %d lane @ %d Mbps, DPI %d MHz",
+             P4_LCD_H_RES, P4_LCD_V_RES, LCD_LANE_NUM, LCD_LANE_BITRATE_MBPS, LCD_DPI_CLK_MHZ);
+    return true;
+}
+
+void p4_display_start(void) {
+    static bool s_started;
+    if (s_started || s_display == NULL) {
+        return;
+    }
     if (xTaskCreate(lvgl_task, "lvgl", 6 * 1024, NULL, 2, NULL) != pdPASS) {
         ESP_LOGE(TAG, "khong tao duoc task LVGL");
-        return false;
+        return;
     }
-
-    ESP_LOGI(TAG, "man hinh san sang: %dx%d, %d lane @ %d Mbps, DPI %d MHz", P4_LCD_H_RES,
-             P4_LCD_V_RES, LCD_LANE_NUM, LCD_LANE_BITRATE_MBPS, LCD_DPI_CLK_MHZ);
-    return true;
+    s_started = true;
+    ESP_LOGI(TAG, "task LVGL da chay");
 }
 
 lv_display_t *p4_display_get(void) { return s_display; }

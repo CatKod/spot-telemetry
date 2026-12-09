@@ -9,14 +9,22 @@ CONFIG_IDF_TARGET="esp32p4"
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
 CONFIG_ESP32P4_REV_MIN_100=y
 
-# Console and question input both go over USB-Serial-JTAG so UART2 stays free
-# for the ESP32-S3 link.
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
-CONFIG_ESP_CONSOLE_UART_DEFAULT=n
+# Console qua UART0 (CH340 trên board, COM7) để đọc được log bằng bất kỳ
+# terminal nào. USB-Serial-JTAG không tạo COM port trên máy này nên log app
+# biến mất hoàn toàn — đây là lý do màn hình "không hiển thị gì" trước đây
+# không có log kèm theo để chẩn đoán.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=n
+# Câu hỏi nhập từ console cũng đi UART0 (chatbot_console.c đổi theo).
+CONFIG_ESP_CONSOLE_UART_NUM=0
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
 
-# 32 MB PSRAM on this board; kept mostly free for the MIPI-DSI framebuffer.
+# 32 MB PSRAM trên board này; giữ phần lớn trống cho framebuffer MIPI-DSI
+# và (sau này) cho trọng số model chạy local.
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_SPEED_200M=y
+# Octal-mode KHÔNG dùng ở đây: module x16, 200 MHz.
+CONFIG_SPIRAM_MODE_QUAD=n
 
 CONFIG_FREERTOS_HZ=1000
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
@@ -24,25 +32,27 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
 
-# Two OTA slots: the display unit is wall-mounted, so reflashing over the
-# ESP32-C6 / Ethernet path matters more than flash headroom.
+# Hai slot OTA: node hiển thị gắn tường, nạp lại qua ESP32-C6 / Ethernet quan
+# trọng hơn chỗ trống flash.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
-# LVGL 9.2.2 cho man hinh MIPI-DSI. Tam nen la RGB888 (V2 cua
-# WLK2802MIPI-15P-V2), nen color depth phai la 24 — neu de 16 thi mau bi
-# luong tu hoa sai va `lv_display_set_color_format(RGB888)` se xung dot voi
-# draw buffer.
+# LVGL 9.2.2 cho panel JD9365 10.1" (800x1280). Panel nhận RGB565 (16 bit) —
+# xem `port_display.c`: DPI pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565.
+# Đặt 16 ở đây để LVGL vẽ đúng định dạng driver gửi đi; để 24 sẽ lệch màu
+# và tốn gấp rưỡi băng thông PSRAM.
 CONFIG_LV_CONF_SKIP=y
-CONFIG_LV_COLOR_DEPTH_24=y
-CONFIG_LV_MEM_SIZE_KILOBYTES=64
+CONFIG_LV_COLOR_DEPTH_16=y
+# 1/10 màn hình 800x1280x2 = 204 KB/buffer, 2 buffer = 408 KB → LV_MEM chỉ cần
+# chứa widget, không chứa ảnh.
+CONFIG_LV_MEM_SIZE_KILOBYTES=96
 CONFIG_LV_DEF_REFR_PERIOD=33
 
-# Font co ban cho o do va tieu de. Khong bat font tieng Viet vi ESP-IDF chi
-# nhung Montserrat latin — chu co dau se thieu glyph, nen UI dung ASCII.
+# Font: Montserrat latin. UI dùng ASCII (xem UI_NOTE trong ui_p4.c) vì ESP-IDF
+# chỉ nhúng Montserrat latin — chữ có dấu tiếng Việt sẽ thành ô vuông.
+CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_14=y
 
-# DMA2D chep draw buffer sang framebuffer: bat buoc de 73 Hz khong dot CPU.
+# DMA2D chép draw buffer sang framebuffer: bắt buộc để không đốt CPU.
 CONFIG_SOC_DMA2D_SUPPORTED=y
-

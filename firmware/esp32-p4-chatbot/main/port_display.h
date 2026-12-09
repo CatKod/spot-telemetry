@@ -1,20 +1,25 @@
 /**
  * @file port_display.h
- * @brief Man hinh 2.8" MIPI-DSI (ST7701S 480x640, 1 lane) tren ESP32-P4.
+ * @brief Màn hình MIPI-DSI 10.1" JD9365 800x1280 trên ESP32-P4 (JC-ESP32P4-M3-DEV).
  *
- * Phan `ui_*` chi ve noi dung; file nay lo MIPI-DSI + LVGL:
- *   - LDO chan 3 @ 2500 mV cap cho PHY
- *   - DSI bus 1 lane, 500 Mbps
- *   - DPI clock 16 MHz -> 480x640 RGB888
- *   - LVGL 9.2.2, draw buffer 2x (1/10 man hinh) trong PSRAM
+ * Phần `ui_*` chỉ vẽ nội dung; file này lo MIPI-DSI + LVGL:
+ *   - LDO chan 3 @ 2500 mV cấp cho VDD_MIPI_DPHY (bắt buộc trước khi dùng DSI)
+ *   - DSI bus 2 lane, 1500 Mbps/lane
+ *   - DPI clock 80 MHz -> 800x1280 RGB565 @ ~59 Hz
+ *   - LVGL 9.2.2, 2 draw buffer (1/10 màn hình) trong PSRAM
  *
- * RANG BUOC da kiem chung tu project chay that tren cung board
- * (`D:\Esp32_Project\mipi_dsi`):
- *   - `num_data_lanes` PHAI la 1 du cong DSI co 2 lane. De 2 -> man trang.
- *   - V2 cua tam nen (`WLK2802MIPI-15P-V2`) KHONG co PCA9536, va la RGB888
- *     (V1 la RGB565 + PCA9536 dieu khien reset/backlight).
- *   - Bang lenh init ST7701 phai lay tu nha cung cap tam nen; macro mac dinh
- *     cua component la 480x360 2 lane nen copy nguyen se khong len hinh.
+ * TẤT CẢ thông số dưới đây lấy từ driver hãng đi kèm board, không phải suy đoán:
+ *   `D:\Esp32\JC-ESP32P4-M3-DEV\1-Demo\ARDUINO-DEMO\jc_esp32p4_m3_lvgl_v8\`
+ *     - `src/lcd/esp_lcd_jd9365_10_1.h`  -> bus/DPI macro
+ *     - `src/lcd/esp_lcd_jd9365_10_1.c`  -> bảng lệnh init của nhà sản xuất
+ *     - `pins_config.h`                  -> LCD_H_RES 800, LCD_V_RES 1280, LCD_RST -1
+ *   `D:\Esp32\JC-ESP32P4-M3-DEV\2-Specification\...pdf`: "Maximum support 800*1280".
+ *
+ * ĐÍNH CHÍNH (2026-12-09): tài liệu firmware trước đây ghi panel là
+ * "ST7701S 480x640". Điều đó SAI với board này — toàn bộ tài liệu hãng không
+ * có một chữ ST7701 nào, còn JD9365 thì có driver riêng. Màn hình đã không
+ * hiển thị gì vì firmware đẩy 480x640 RGB888 qua 1 lane vào một panel
+ * 800x1280 RGB565 cần 2 lane. Không có tín hiệu nào khớp.
  */
 #ifndef PORT_DISPLAY_H
 #define PORT_DISPLAY_H
@@ -27,30 +32,42 @@
 extern "C" {
 #endif
 
-/** Kich thuoc tam nen. */
-#define P4_LCD_H_RES 480
-#define P4_LCD_V_RES 640
+/** Kích thước tấm nền thật (JD9365 10.1", hướng dọc). */
+#define P4_LCD_H_RES 800
+#define P4_LCD_V_RES 1280
 
 /**
- * Khoi tao MIPI-DSI + LVGL va bat dau task LVGL.
+ * Khởi tạo MIPI-DSI + LVGL và bắt đầu task LVGL.
  *
- * @return true neu man hinh san sang. false thi chatbot van chay qua console —
- *         mat man hinh khong duoc lam hong chuc nang chinh.
+ * @return true nếu màn hình sẵn sàng. false thì chatbot vẫn chạy qua console —
+ *         mất màn hình không được làm hỏng chức năng chính.
  */
 bool p4_display_init(void);
 
 /**
- * Lay `lv_display_t` de UI tao widget. NULL neu init that bai.
+ * Lấy `lv_display_t` để UI tạo widget. NULL nếu init thất bại.
  */
 lv_display_t *p4_display_get(void);
 
 /**
- * Chay mot nhip `lv_timer_handler` duoi khoa LVGL.
+ * Chạy một nhịp `lv_timer_handler` dưới khoá LVGL.
  *
- * Task LVGL rieng cua LVGL da co, nhung chatbot can ve ngay sau khi co cau
- * tra loi ma khong cho toi nhip ke tiep; ham nay cho phep ep ve dong bo.
+ * Task LVGL riêng đã có, nhưng chatbot cần vẽ ngay sau khi có câu trả lời mà
+ * không chờ tới nhịp kế tiếp; hàm này cho phép ép vẽ đồng bộ.
  */
 void p4_display_refresh_now(void);
+
+/**
+ * Khởi động task LVGL.
+ *
+ * PHẢI gọi SAU khi dựng xong toàn bộ widget. Nếu task chạy trước, nó vừa vẽ
+ * vừa tranh khoá với task `main` đang tạo widget — LVGL 9 không thread-safe, và
+ * log 2026-12-09 cho thấy đúng hậu quả: `main` quay vòng giữ khoá ≥ 5 giây làm
+ * task watchdog bắn "IDLE0 did not reset".
+ *
+ * An toàn khi gọi nhiều lần.
+ */
+void p4_display_start(void);
 
 #ifdef __cplusplus
 }

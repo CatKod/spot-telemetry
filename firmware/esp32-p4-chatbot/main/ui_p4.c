@@ -1,13 +1,14 @@
 /**
  * @file ui_p4.c
- * @brief Giao dien LVGL 9 cho chatbot P4: bang 10 o do + khung chat.
+ * @brief Giao diện LVGL 9 cho chatbot P4: bảng 10 ô đỗ + khung chat.
  *
- * Bo cuc 480x640 chia 2 vung:
- *   - Tren (0..219): tieu de + so cho trong + luoi 10 o (5x2).
- *   - Duoi (220..639): khung chat cuon duoc.
+ * Bố cục 800x1280 (dọc) chia 3 vùng:
+ *   - Tiêu đề (0..79)
+ *   - Thẻ trạng thái + lưới 10 ô 5x2 (80..600)
+ *   - Khung chat (610..1270)
  *
- * Logic nghiep vu KHONG nam o day. File nay chi ve dung nhung gi
- * `chatbot_core` / `chatbot_reply` da quyet dinh.
+ * Logic nghiệp vụ KHÔNG nằm ở đây. File này chỉ vẽ đúng những gì
+ * `chatbot_core` / `chatbot_reply` đã quyết định.
  */
 
 #include "ui_p4.h"
@@ -21,67 +22,73 @@
 
 static const char *TAG = "ui_p4";
 
-#define COLOR_BG lv_color_hex(0x101418)
+#define COLOR_BG lv_color_hex(0x0d1117)
 #define COLOR_CARD lv_color_hex(0x1b2430)
 #define COLOR_SLOT_FREE lv_color_hex(0x1f7a4c)
 #define COLOR_SLOT_TAKEN lv_color_hex(0x8a2f2f)
 #define COLOR_ACCENT lv_color_hex(0x4db8ff)
+#define COLOR_MUTED lv_color_hex(0x8899aa)
 #define COLOR_TEXT lv_color_hex(0xe8eef5)
+
+/* Kích thước chuẩn theo panel 800x1280. */
+#define SCR_W 800
+#define SCR_H 1280
+#define CARD_W 760
+#define CELL_W 140
+#define CELL_H 110
+#define CELL_GAP 12
+#define GRID_COLS 5
+#define CHAT_H 640
 
 static lv_obj_t *s_free_label;
 static lv_obj_t *s_gate_label;
-static lv_obj_t *s_slot_box[P4_MAX_SLOTS];  /* nen cua tung o */
-static lv_obj_t *s_slot_idx[P4_MAX_SLOTS];  /* so o */
+static lv_obj_t *s_slot_box[P4_MAX_SLOTS];
+static lv_obj_t *s_slot_idx[P4_MAX_SLOTS];
 static lv_obj_t *s_chat_log;
-static lv_obj_t *s_hint_label;
 
-/* --- Tao khung trang thai ---------------------------------------------- */
+/* --- Tạo khung trạng thái ---------------------------------------------- */
 
 static void create_status_panel(lv_obj_t *parent) {
     lv_obj_t *card = lv_obj_create(parent);
-    lv_obj_set_size(card, 460, 200);
-    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 8);
+    lv_obj_set_size(card, CARD_W, 520);
+    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 84);
     lv_obj_set_style_bg_color(card, COLOR_CARD, 0);
     lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_radius(card, 10, 0);
-    lv_obj_set_style_pad_all(card, 10, 0);
+    lv_obj_set_style_radius(card, 16, 0);
+    lv_obj_set_style_pad_all(card, 16, 0);
     lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Dong 1: so cho trong + trang thai cong */
+    /* Dòng 1: số chỗ trống + trạng thái cổng. */
     s_free_label = lv_label_create(card);
     lv_obj_set_style_text_color(s_free_label, COLOR_ACCENT, 0);
-    lv_obj_set_style_text_font(s_free_label, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_font(s_free_label, &lv_font_montserrat_28, 0);
     lv_label_set_text(s_free_label, "Cho trong: --");
     lv_obj_align(s_free_label, LV_ALIGN_TOP_LEFT, 0, 0);
 
     s_gate_label = lv_label_create(card);
     lv_obj_set_style_text_color(s_gate_label, COLOR_TEXT, 0);
+    lv_obj_set_style_text_font(s_gate_label, &lv_font_montserrat_28, 0);
     lv_label_set_text(s_gate_label, "Cong: --");
-    lv_obj_align(s_gate_label, LV_ALIGN_TOP_RIGHT, 0, 4);
+    lv_obj_align(s_gate_label, LV_ALIGN_TOP_RIGHT, 0, 0);
 
-    /* Luoi 10 o: 5 cot x 2 hang */
-    const lv_coord_t cell_w = 84;
-    const lv_coord_t cell_h = 64;
-    const lv_coord_t gap = 6;
-    const lv_coord_t x0 = 0;
-    const lv_coord_t y0 = 40;
-
+    /* Lưới 10 ô: 5 cột x 2 hàng. */
+    const lv_coord_t y0 = 70;
     for (int i = 0; i < P4_MAX_SLOTS; i++) {
-        const int col = i % 5;
-        const int row = i / 5;
+        const int col = i % GRID_COLS;
+        const int row = i / GRID_COLS;
 
         lv_obj_t *cell = lv_obj_create(card);
-        lv_obj_set_size(cell, cell_w, cell_h);
-        lv_obj_set_pos(cell, x0 + col * (cell_w + gap), y0 + row * (cell_h + gap));
+        lv_obj_set_size(cell, CELL_W, CELL_H);
+        lv_obj_set_pos(cell, col * (CELL_W + CELL_GAP), y0 + row * (CELL_H + CELL_GAP));
         lv_obj_set_style_bg_color(cell, COLOR_SLOT_FREE, 0);
         lv_obj_set_style_border_width(cell, 0, 0);
-        lv_obj_set_style_radius(cell, 8, 0);
+        lv_obj_set_style_radius(cell, 12, 0);
         lv_obj_clear_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
         s_slot_box[i] = cell;
 
         lv_obj_t *idx = lv_label_create(cell);
         lv_obj_set_style_text_color(idx, COLOR_TEXT, 0);
-        lv_obj_set_style_text_font(idx, &lv_font_montserrat_20, 0);
+        lv_obj_set_style_text_font(idx, &lv_font_montserrat_28, 0);
         char buf[8];
         (void)snprintf(buf, sizeof(buf), "%d", i + 1);
         lv_label_set_text(idx, buf);
@@ -90,30 +97,25 @@ static void create_status_panel(lv_obj_t *parent) {
     }
 }
 
-/* --- Tao khung chat ---------------------------------------------------- */
+/* --- Tạo khung chat ---------------------------------------------------- */
 
 static void create_chat_panel(lv_obj_t *parent) {
     s_chat_log = lv_obj_create(parent);
-    lv_obj_set_size(s_chat_log, 460, 360);
-    lv_obj_align(s_chat_log, LV_ALIGN_BOTTOM_MID, 0, -8);
+    lv_obj_set_size(s_chat_log, CARD_W, CHAT_H);
+    lv_obj_align(s_chat_log, LV_ALIGN_BOTTOM_MID, 0, -16);
     lv_obj_set_style_bg_color(s_chat_log, COLOR_CARD, 0);
     lv_obj_set_style_border_width(s_chat_log, 0, 0);
-    lv_obj_set_style_radius(s_chat_log, 10, 0);
-    lv_obj_set_style_pad_all(s_chat_log, 10, 0);
+    lv_obj_set_style_radius(s_chat_log, 16, 0);
+    lv_obj_set_style_pad_all(s_chat_log, 16, 0);
     lv_obj_set_flex_flow(s_chat_log, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_chat_log, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(s_chat_log, 8, 0);
+    lv_obj_set_style_pad_row(s_chat_log, 10, 0);
     lv_obj_set_scroll_dir(s_chat_log, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_chat_log, LV_SCROLLBAR_MODE_AUTO);
-
-    s_hint_label = lv_label_create(parent);
-    lv_obj_set_style_text_color(s_hint_label, lv_color_hex(0x8899aa), 0);
-    lv_label_set_text(s_hint_label, "Go cau hoi qua USB-Serial-JTAG");
-    lv_obj_align(s_hint_label, LV_ALIGN_TOP_MID, 0, 212);
 }
 
-/* --- Them mot bong bong chat ------------------------------------------- */
+/* --- Thêm một bong bóng chat ------------------------------------------- */
 
 static void add_bubble(const char *text, bool is_user) {
     if (s_chat_log == NULL || text == NULL) {
@@ -121,32 +123,33 @@ static void add_bubble(const char *text, bool is_user) {
     }
 
     lv_obj_t *bubble = lv_obj_create(s_chat_log);
-    lv_obj_set_width(bubble, 430);
+    lv_obj_set_width(bubble, 700);
     lv_obj_set_height(bubble, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_color(bubble, is_user ? COLOR_ACCENT : COLOR_BG, 0);
-    lv_obj_set_style_bg_opa(bubble, is_user ? LV_OPA_20 : LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_opa(bubble, is_user ? LV_OPA_30 : LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(bubble, 0, 0);
-    lv_obj_set_style_radius(bubble, 8, 0);
-    lv_obj_set_style_pad_all(bubble, 8, 0);
+    lv_obj_set_style_radius(bubble, 12, 0);
+    lv_obj_set_style_pad_all(bubble, 12, 0);
     lv_obj_clear_flag(bubble, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *label = lv_label_create(bubble);
     lv_obj_set_style_text_color(label, COLOR_TEXT, 0);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_20, 0);
     lv_label_set_text(label, text);
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(label, 414);
+    lv_obj_set_width(label, 676);
 }
 
 static void trim_old_bubbles(void) {
-    /* Giu toi da 12 bong bong: 6 cap hoi/dap la du cho mot phien hoi dap. */
+    /* Giữ tối đa 16 bong bóng: 8 cặp hỏi/đáp là đủ cho một phiên hỏi đáp. */
     uint32_t n = lv_obj_get_child_count(s_chat_log);
-    while (n > 12) {
+    while (n > 16) {
         lv_obj_delete(lv_obj_get_child(s_chat_log, 0));
         n--;
     }
 }
 
-/* --- API cong khai ---------------------------------------------------- */
+/* --- API công khai ---------------------------------------------------- */
 
 void ui_p4_create(void) {
     lv_display_t *disp = p4_display_get();
@@ -165,14 +168,14 @@ void ui_p4_create(void) {
 
     lv_obj_t *title = lv_label_create(scr);
     lv_obj_set_style_text_color(title, COLOR_ACCENT, 0);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
     lv_label_set_text(title, "Tro ly bai do xe");
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, -2);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
 
     create_status_panel(scr);
     create_chat_panel(scr);
 
-    ESP_LOGI(TAG, "giao dien san sang");
+    ESP_LOGI(TAG, "giao dien san sang (%dx%d)", SCR_W, SCR_H);
 }
 
 void ui_p4_update_slots(const p4_context_t *ctx) {
@@ -186,7 +189,7 @@ void ui_p4_update_slots(const p4_context_t *ctx) {
 
     lv_label_set_text(s_gate_label, ctx->gate_open ? "Cong: MO" : "Cong: DONG");
 
-    /* Danh dau o nao dang co xe. */
+    /* Đánh dấu ô nào đang có xe. */
     bool taken[P4_MAX_SLOTS];
     memset(taken, 0, sizeof(taken));
     for (int i = 0; i < ctx->occupied_count; i++) {
@@ -211,7 +214,7 @@ void ui_p4_add_exchange(const char *question, const char *answer) {
         add_bubble(answer, false);
     }
     trim_old_bubbles();
-    /* Cuon xuong cuoi de cau tra loi moi luon nhin thay. */
+    /* Cuộn xuống cuối để câu trả lời mới luôn nhìn thấy. */
     lv_obj_scroll_to_y(s_chat_log, LV_COORD_MAX, LV_ANIM_OFF);
 }
 
