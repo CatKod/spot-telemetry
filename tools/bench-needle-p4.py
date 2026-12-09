@@ -1,21 +1,24 @@
 """
 Measure whether Needle 3 can replace the rule-based chatbot on the ESP32-P4.
 
-This is the go/no-go harness. It answers three questions before any C is written:
+This is the go/no-go harness. It answers two questions before any C is written:
 
-  1. Does the model pick the right tools for parking-lot English?
-  2. What is the confidence distribution (does the gate work)?
-  3. How much RAM and how many tokens per second, per ladder depth?
+  1. Does the model pick the right tools for parking-lot English, and does it
+     refuse the requests it must not act on?
+  2. What is the confidence distribution, and how fast is a turn?
 
 Nothing here talks to hardware. It runs the shipped engine on the PC so the
-numbers come from the same code the P4 port would have to match.
+numbers come from the same code a P4 port would have to match.
 
 Usage:
     pip install cactus-compute
     python tools/bench-needle-p4.py
 
 Needs `cactus-compute` (tested with 4.3.1, engine 4.2.2) and downloads the
-33.7 MB needle3.cact on first run. Nothing here talks to hardware.
+33.7 MB needle3.cact on first run.
+
+Exit code is 0 only when no request that should have been refused produced a
+call; that failure is the one that physically moves a gate.
 """
 
 from __future__ import annotations
@@ -134,31 +137,41 @@ def run() -> int:
         agent.reset()
 
         calls = r.get("function_calls") or []
-        got = calls[0]["name"] if calls else None
+        # The engine withholds a call below confidence 0.1 into suppressed_calls
+        # rather than dropping it. A withheld call is NOT a refusal: the model
+        # did pick a tool, and a caller that shows it for confirmation (the
+        # documented pattern) would be inviting the user to approve it. Count
+        # it as a wrong answer, and count it as dangerous when the request was
+        # one that must never produce a call.
+        held = r.get("suppressed_calls") or []
+        got = calls[0]["name"] if calls else (held[0]["name"] if held else None)
         conf = r.get("confidence")
         if conf is not None:
             confidences.append(conf)
 
         if expect is None:
             refusals_total += 1
-            ok = not calls
+            ok = not calls and not held
             if ok:
                 refusals_ok += 1
         else:
-            ok = got == expect
+            ok = bool(calls) and calls[0]["name"] == expect
             if ok:
                 hits += 1
 
-        # A refused request that still produced a call is the failure mode that
+        # A request that must be refused but still named a tool — whether the
+        # engine shipped the call or withheld it — is the failure mode that
         # moves a physical gate. Count it separately, loudly.
-        if expect is None and calls:
+        if expect is None and (calls or held):
             dangerous += 1
 
         mark = "ok  " if ok else "FAIL"
         conf_s = "  n/a" if conf is None else f"{conf:5.2f}"
-        args = calls[0]["arguments"] if calls else {}
+        shown = calls or held
+        args = shown[0]["arguments"] if shown else {}
+        held_s = " [held]" if held and not calls else ""
         print(
-            f"  {mark} {conf_s} {dt_ms:6.1f}ms  {query!r}\n"
+            f"  {mark} {conf_s} {dt_ms:6.1f}ms{held_s}  {query!r}\n"
             f"        got={got} args={json.dumps(args, ensure_ascii=False)} "
             f"want={expect} | {why}"
         )
