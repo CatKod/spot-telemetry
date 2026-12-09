@@ -123,7 +123,7 @@ spot-telemetry/
 | Verify tự động | ✅ `pnpm contracts:check` — validate schema + apply SQL 2 lần vào Postgres thật |
 | `firmware/esp32-s3-gateway` | ✅ `gateway_core.c` (quyết định cổng, fuzzy match biển số, framing servo) |
 | `firmware/esp32-cam` | ✅ `cam_core.c` + app ESP-IDF: `cam_link` (UART1 + ESP-NOW), `cam_port_capture` (`esp32-camera`), `cam_port_ocr` (**stub có chủ đích**) |
-| `firmware/esp32-p4-chatbot` | ✅ `chatbot_core` + `chatbot_intent`/`reply`/`parse` (chatbot luật tiếng Việt) + **`port_display`/`ui_p4`** cho màn 2.8" MIPI-DSI ST7701S |
+| `firmware/esp32-p4-chatbot` | ✅ `chatbot_core` + `chatbot_intent`/`reply`/`parse` (chatbot luật tiếng Việt, 93 test host) + **UI EEZ Studio 480×640 trên MIPI-DSI ST7701S** — đã nạp, màn hình chạy đúng |
 | `services/mqtt-bridge` | ✅ MQTT ↔ Supabase: upsert slot, tạo/đóng session, ghi `gate_events`, heartbeat |
 | `services/mcp-worker` | ✅ Cloudflare Worker MCP — 5 tool theo `contracts/mcp-tools/tools.json` |
 | `apps/web-user` | ✅ Vite + React 19 — bản đồ 10 ô, tra cứu biển số / RFID, realtime |

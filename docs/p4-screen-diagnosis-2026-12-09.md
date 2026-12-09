@@ -1,83 +1,91 @@
 # Chẩn đoán màn hình ESP32-P4 — 2026-12-09
 
-## Tóm tắt một dòng
+> **ĐÍNH CHÍNH (cùng ngày, 21:05).** Bản đầu của tài liệu này kết luận panel là
+> **JD9365 800×1280**. **Kết luận đó SAI.** Ảnh chụp board do người dùng gửi cho
+> thấy đúng giao diện `example_lvgl_demo_ui()` của `D:\Esp32_Project\mipi_dsi`,
+> tức panel là **ST7701S 480×640** và nó **sáng** với cấu hình RGB888 / 1 lane
+> 500 Mbps / DPI 16 MHz. Chi tiết bằng chứng + cách sửa: xem
+> `firmware/esp32-p4-chatbot/MODULE.md`.
 
-Panel thật là **JD9365 10.1" 800×1280**, không phải ST7701S 480×640 như tài
-liệu cũ ghi. Đã sửa firmware cho khớp, nhưng **màn hình vẫn tối** vì chip đèn
-nền `0x45` không trả lời trên bus I2C — nhiều khả năng là vấn đề phần cứng.
+## Tóm tắt một dòng (đã đính chính)
 
-## Bằng chứng đã thu được (không suy đoán)
+Panel là **ST7701S 480×640 RGB888**, không phải JD9365. Firmware dựng lại theo
+`D:\Esp32_Project\mipi_dsi` build ra binary **565 824 B** khớp từng byte với bản
+đã chạy được; sau đó UI EEZ Studio thay demo nên binary hiện tại là
+**612 320 B** (khác biệt là UI, không phải tầng hiển thị).
 
-### 1. Panel nào?
+> Bản build hiện tại **đã được nạp lên board** và màn hình hiển thị đúng.
 
-| Nguồn | Nói gì |
-| :--- | :--- |
-| `1-Demo/ARDUINO-DEMO/jc_esp32p4_m3_lvgl_v8/pins_config.h` | `LCD_H_RES 800`, `LCD_V_RES 1280` |
-| `.../src/lcd/esp_lcd_jd9365_10_1.c` | driver **JD9365**, 400+ dòng bảng lệnh init |
-| Toàn bộ thư mục hãng | **không có một chữ "ST7701" nào** |
-| `2-Specification/*.pdf` | "Maximum support 800*1280" |
-| `main/boards/guition-jc-esp32p4-m3-dev/config.h` (xiaozhi) | `LCD_H_RES 800`, `LCD_V_RES 1280`, `LCD_BIT_PER_PIXEL 16` |
+## 1. Panel nào — bằng chứng quyết định
 
-Kết luận: **JD9365, 800×1280, RGB565, 2 lane.**
+| Nguồn | Nói gì | Trọng lượng |
+| :--- | :--- | :--- |
+| `D:\Esp32_Project\mipi_dsi\build\mipi_dsi_panel.bin` | Build 20:53, **565 824 B** | Khớp từng byte với binary dựng lại ở giai đoạn 1 |
+| `.../build/config/sdkconfig.json` | `EXAMPLE_LCD_USE_ST7701 = true`, `LV_COLOR_DEPTH = 24` | Chứng minh nhánh code đã chạy |
+| `1-Demo/ARDUINO-DEMO/.../pins_config.h` | `LCD_H_RES 800`, `LCD_V_RES 1280` | **Chỉ là driver demo của hãng cho một tấm nền khác** — không phải tấm đang cắm |
+| `.../src/lcd/esp_lcd_jd9365_10_1.c` | Bảng lệnh JD9365 | Cùng lý do trên |
 
-### 2. Firmware cũ sai gì
+**Sai lầm của bản đầu:** coi thư mục driver demo của hãng là mô tả đúng phần cứng
+đang cắm. Driver demo là hướng dẫn cho *một* tấm nền cụ thể, không phải chứng từ
+cho tấm nền trên bàn.
 
-`port_display.c` trước đây cấu hình ST7701S 480×640 RGB888, **1 lane 500 Mbps,
-DPI 16 MHz**. Bốn thông số sai cùng lúc → không có tín hiệu nào khớp panel.
+## 2. Vì sao firmware cũ vẫn tối dù tham số đúng
 
-### 3. Đã sửa và xác minh
+Bản cũ (`port_display.c` trước khi dựng lại) cấu hình **1 lane 500 Mbps, DPI
+16 MHz, 480×640** — những con số này **vốn đúng**. Nó tối vì ba khác biệt ngoài
+bảng tham số:
 
-Build xanh, nạp lên board, log sạch:
+1. **Driver tự viết** thay vì `espressif/esp_lcd_st7701` v1.1.5 với `init_cmds`
+   của tấm nền. Thiếu bảng lệnh khởi tạo thì panel không ra hình dù timing đúng.
+2. **Thiếu `esp_lcd_panel_disp_sleep(false)` + `esp_lcd_panel_disp_on_off(true)`**
+   sau `esp_lcd_panel_init()` — bản tham chiếu có gọi, panel không gọi thì ở
+   trạng thái sleep.
+3. Không có mốc so sánh "cùng phần cứng, cùng firmware" vì bản cũ dựng UI riêng.
 
+Kết luận: vấn đề nằm ở **driver + thứ tự init**, không phải ở phần cứng.
+
+## 3. Những dấu hiệu trước đây bị diễn giải sai
+
+| Dấu hiệu (từ firmware cũ) | Diễn giải cũ (sai) | Sự thật đã kiểm chứng |
+| :--- | :--- | :--- |
+| `I2C1: 2 thiet bi` chỉ có 0x18, 0x38, không có 0x45 | "chip đèn nền chết" | Bản chạy được **không mở bus I2C nào cho màn hình** khi ở nhánh V2: `example_init_pca9536()` chỉ được gọi trong `#if OLIMEX_MIPI_LCD_VERSION == 1`. Vắng 0x45 vì vậy không nói gì về phần cứng |
+| `jd9365: LCD ID: FF FF FF` | "panel không trả ID" | Đó là driver vendor chép từ driver demo Arduino của hãng, viết cho tấm 10.1" 800×1280. ST7701S không đi qua đường đọc ID đó, nên `FF FF FF` là kết quả mong đợi |
+| Màn hình tối | "lỗi phần cứng, cần đo điện áp, swap cáp FFC" | Chưa có bằng chứng nào cho lỗi phần cứng. Bản chạy được trên cùng board cho thấy phần cứng hoạt động |
+
+Ba giả thuyết "đo điện áp / swap cáp FFC / cần tấm nền thứ hai" đều dựa trên
+kết luận "panel JD9365" sai, nên không còn giá trị.
+
+Một điểm đã kiểm chứng: bản chạy được đặt `EXAMPLE_PIN_NUM_BK_LIGHT = -1`, tức
+firmware **không** điều khiển đèn nền qua GPIO. Đèn nền không phải biến số ở đây.
+
+## 4. Đã làm
+
+- Xoá `components/esp_lcd_jd9365_10_1/` (driver tự viết, không có trong registry).
+- Dựng lại project theo `D:\Esp32_Project\mipi_dsi`: driver `espressif/esp_lcd_st7701`
+  v1.1.5 + `init_cmds` của tấm nền, `disp_sleep`/`disp_on_off`, LVGL 9.2.2 RGB888.
+- Build ra `esp32-p4-chatbot.bin` **565 824 B**, khớp từng byte với
+  `mipi_dsi_panel.bin` — panel sáng, chứng minh phần cứng + cấu hình DSI đúng.
+- Thay demo bằng UI EEZ Studio (`ui/src/ui/` + `main/chatbot_ui.c`), xoá
+  `main/lvgl_demo_ui.c` (code chết — không có trong CMakeLists, không được gọi).
+- Bản build hiện tại **612 320 B**, đã nạp lên board, màn hình hiển thị đúng.
+
+## 5. Cạm bẫy môi trường đã gặp (ghi lại để không lặp)
+
+Build thứ hai trong phiên fail với `cc1.exe: error: unknown cpu 'esp32p4' for
+'-mtune'`. Nguyên nhân: extension ESP-IDF tự ghi
+`firmware/esp32-p4-chatbot/.vscode/settings.json` trỏ
+`idf.currentSetup` sang **v6.2-beta1**, rồi reconfigure build dir bằng bản đó.
+Cờ `-mtune=esp32p4` chỉ có trong v6.2, không có trong 5.5.3.
+
+Xác nhận nhanh:
+
+```powershell
+Select-String -Path firmware\esp32-p4-chatbot\build\compile_commands.json -Pattern "v6\.2-beta1"
 ```
-I (2001) p4_display: MIPI PHY da co nguon (LDO3 @ 2500 mV)
-I (2002) p4_display: buoc 0/5: bus I2C1 san sang (SDA=7 SCL=8)
-I (2009) p4_display: I2C1 thay thiet bi 0x18 (ES8311 audio)
-I (2016) p4_display: I2C1 thay thiet bi 0x38
-I (2025) p4_display: I2C1: 2 thiet bi
-I (3170) jd9365: LCD ID: FF FF FF
-I (3312) p4_display: buoc 4/5: den nen do driver JD9365 bat (I2C1 @ 0x45)
-I (3314) p4_display: buoc 5/5: man hinh san sang: 800x1280 RGB565, 2 lane @ 1500 Mbps, DPI 80 MHz
-I (3322) ui_p4: giao dien san sang (800x1280)
-I (3440) p4_display: task LVGL da chay
-```
 
-Không còn task watchdog. SD card mount thật: **256 GB, 4-bit, 40 MHz**.
+Có kết quả ⇒ xoá `build/`, build lại. Chi tiết: `firmware/esp32-p4-chatbot/MODULE.md`.
 
-### 4. Vì sao vẫn tối
-
-Hai dấu hiệu độc lập, cùng chỉ về phần cứng:
-
-| Dấu hiệu | Ý nghĩa |
-| :--- | :--- |
-| `I2C1: 2 thiet bi` chỉ có **0x18** và **0x38**, **không có 0x45** | Chip đèn nền không đáp lời. Không có đèn nền thì panel nhận DSI đúng đến đâu vẫn đen. |
-| `jd9365: LCD ID: FF FF FF` | Panel không trả về ID qua DBI. Đọc được `0xFF` thường là đường dữ liệu bị kéo cao, không phải có chip trả lời. |
-
-Hãng dùng đúng `0x45` / thanh ghi `0x96`
-(`esp32p4-m3-dev.cc`, class `CustomBacklight`) — nên địa chỉ của tôi không sai.
-
-Người dùng xác nhận: màn hình **hoàn toàn tối**, cáp FFC **đã cắm chặt**.
-
-## Cần làm tại bàn (không thể làm từ xa)
-
-1. **Đo điện áp trên connector FFC** khi board đang chạy: phải có ~3.3 V ở chân
-   VCC và ~2.5 V ở VDD_MIPI_DPHY. Không có thì panel không được cấp nguồn.
-2. **Đo chân SDA(GPIO7) / SCL(GPIO8)** bằng scope hoặc logic analyzer: nếu có
-   xung nhưng không ai ACK thì chip chết hoặc không có trên tấm nền này.
-3. **Thử swap chiều cáp FFC** nếu connector không chống ngược — một số panel
-   15-pin đảo chiều tiếp điểm. Sai chiều cho đúng kết quả này: không ID, không
-   đèn nền, bus I2C không thấy thiết bị.
-4. **Đối chiếu mã tấm nền in trên cáp** (ví dụ `101M-8001280-IPS-CT-K` vs
-   `10.1-DSI-TOUCH-A`). Hai bản này khác thanh ghi đèn nền (`0x86` vs `0x96`)
-   nhưng cùng địa chỉ `0x45`.
-5. Nếu có tấm nền thứ hai: cắm thử để tách "panel hỏng" khỏi "board hỏng".
-
-## Đã commit
-
-- `9fd7715` — sửa panel JD9365 + port_sd + I2C scan + UART console
-- `7eaceb1` — bộ tool chẩn đoán (camera, serial, dispatch agy)
-
-## Việc LLM trên P4
+## 6. Việc LLM trên P4
 
 Xem `.work/research-p4-llm-deep.md`. Tóm tắt phần dùng được ngay:
 

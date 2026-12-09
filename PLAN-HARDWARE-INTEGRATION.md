@@ -120,13 +120,14 @@ Bám `D:\Esp32_Project\mipi_dsi` (đã chạy thật):
 - LDO chan 3 @ 2500 mV cho PHY
 - LVGL 9.2.2, draw buffer ở PSRAM
 
-| File mới | Nội dung |
-| :--- | :--- |
-| `main/port_display.c` | DSI bus + ST7701S DBI/DPI + LVGL 9 port (flush cb, tick) |
-| `main/port_touch.c` | CST826 qua I2C (cảm ứng cho UI) |
-| `main/ui_*.c` | 2 màn LVGL: **Bãi đỗ** (10 ô) và **Chat** |
-| `main/port_link_s3.c` | UART2 (GPIO32/33) NDJSON |
-| `main/main.c` | `app_main`: display → LVGL task → UART task → chatbot core |
+| File | Nội dung | Trạng thái |
+| :--- | :--- | :--- |
+| `main/mipi_dsi_lcd_example_main.c` | DSI bus + ST7701S DBI/DPI + LVGL port (flush cb, tick) + `app_main`. | ✅ có |
+| `ui/design.eez-project` + `ui/src/ui/*` | UI 3 màn: **Chat** / **Bãi đỗ** (10 ô) / **Cài đặt**, sinh bởi EEZ Studio. | ✅ có |
+| `main/chatbot_ui.c/h` | Glue EEZ ↔ chatbot: bong bóng chat, bàn phím ảo, cập nhật ô đỗ từ `ctx`. | ✅ có |
+| `main/port_link_s3.c` | UART2 (GPIO32/33) NDJSON. | ❌ chưa làm |
+| `main/port_touch.c` | IC cảm ứng — **chưa xác định được IC và bản đồ chân I2C**. Không có `lv_indev` nào trong project. | ❌ chưa làm |
+| `main/port_sd.c` | Thẻ MicroSD (chân đã xác minh: `D0..D3=GPIO39..42`, `CMD=44`, `CLK=43`, LDO4, slot 0). | ❌ chưa làm |
 
 ### 3.4. `ESP32-CAM` (ưu tiên 4)
 
@@ -144,13 +145,20 @@ Bám `D:\Esp32_Project\mipi_dsi` (đã chạy thật):
 
 Yêu cầu: "dùng cli của eez studio để gen ra code lvgl".
 
-- Harness: `D:\ProgramData\CLI-Anything\eez-studio\agent-harness`
-- Tạo `.eez-project` (nguồn thiết kế, mở lại được bằng EEZ Studio) bằng
-  `cli-anything-eez-studio`.
-- Phần **sinh mã C** của harness cần backend EEZ Studio thật
-  (`EEZ_STUDIO_SOURCE` + `npm run build`); repo này không có và tải về là quá
-  nặng cho một đêm. Nếu không build được backend → viết tay `ui_*.c` khớp 1-1 với
-  bố cục trong `.eez-project`, và ghi rõ trong báo cáo để sau này export lại.
+**Đã xong.** Đường đi thực tế không dùng harness CLI:
+
+- `tools/eez/gen-p4-chatbot-ui.js` sinh `ui/design.eez-project` (JSON, review
+  được trong git; đổi kích thước / số ô đỗ là sửa một hằng số trong script).
+- `EEZ Studio.exe --build-project ui/design.eez-project` sinh code C vào
+  `ui/src/ui/`. Cài ở `C:\Users\kimvi\AppData\Local\Programs\eezstudio\`.
+- Template `ui.c` lấy từ `tools/eez/build-templates.json`, đã vá để thêm
+  `#include <string.h>` và `loadScreen(SCREEN_ID_CHAT)`.
+- `main/chatbot_ui.c` là **lớp glue duy nhất sửa tay** — code trong
+  `ui/src/ui/` là code sinh, không sửa.
+
+Harness `D:\ProgramData\CLI-Anything\eez-studio\agent-harness` vẫn tồn tại
+nhưng **không cần dùng**, vì `EEZ Studio.exe` có sẵn trên máy này build được
+project trực tiếp.
 
 ## 4. Thứ tự thực hiện & cách kiểm
 
@@ -163,12 +171,13 @@ Yêu cầu: "dùng cli của eez studio để gen ra code lvgl".
 | 5 | CAM | `idf build` → `.bin` |
 | 6 | `pnpm test:firmware` (284 test) vẫn xanh | script |
 | 7 | `pnpm test` + `pnpm typecheck` không hồi quy | script |
-| 8 | eeZ project sinh bằng CLI | `cli-anything-eez-studio ... project widgets` |
+| 8 | eeZ project + code C sinh bằng EEZ Studio | `node tools/eez/gen-p4-chatbot-ui.js` + `EEZ Studio.exe --build-project` |
 
 ## 5. Rủi ro đã biết
 
-1. **Không có board thật** → mọi thứ chỉ chứng minh được ở mức *biên dịch + liên
-   kết*. Không có byte nào chạy trên silicon. Báo cáo phải nói rõ.
+1. **Board P4 đã có và đã nạp được** — màn hình hiển thị đúng UI EEZ. Rủi ro
+   "chỉ chứng minh ở mức biên dịch" **không còn áp dụng cho P4**. Ba firmware
+   còn lại (H7, S3, CAM) vẫn chỉ verify ở mức build.
 2. **`HAL_TIM_IC` với `Period = 0xFFFFFFFF`** — TIM2 là 32-bit nên OK, nhưng phải
    xử lý wrap khi tính delta.
 3. **RC522 trên SPI1 3 MHz** — HAL SPI2 dùng `SPI_DATASIZE_4BIT` ở cả 2 kênh
@@ -186,4 +195,4 @@ Yêu cầu: "dùng cli của eez studio để gen ra code lvgl".
 - Model `cactus` cho P4 (repo `D:\GitHub\cactus` có, nhưng nhúng model 28–50 MB
   cần partition + PSRAM tuning, và phải build thật mới biết).
 - TLS cho MQTT (cần broker thật + cert).
-- Nạp firmware lên board (không có board cắm vào máy).
+- **Cảm ứng cho P4** — chưa xác định được IC và bản đồ chân I2C của tấm nền.

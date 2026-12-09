@@ -1,7 +1,7 @@
 dependencies:
-  idf: ">=5.5"
-  # Panel that tren JC-ESP32P4-M3-DEV la JD9365 10.1" 800x1280, KHONG phai
-  # ST7701S. Driver JD9365 khong co trong IDF hay registry nen da vendor tai
-  # `firmware/esp32-p4-chatbot/components/esp_lcd_jd9365_10_1/`.
-  # LVGL 9.2.2 la ban da kiem chung chay that tren board nay.
-  lvgl/lvgl: "~9.2.2"
+  esp_io_expander_pca9536:
+    path: ../components/esp_io_expander_pca9536
+  lvgl/lvgl: 9.2.2
+  espressif/esp_lcd_ili9881c: ^1.0.0
+  espressif/esp_lcd_ek79007: ^1.0.0
+  espressif/esp_lcd_st7701: ^1.1.2

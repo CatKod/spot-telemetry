@@ -113,7 +113,18 @@ venv/
 Thumbs.db
 desktop.ini
 .idea/
-.vscode/*
-!.vscode/extensions.json
+**/.vscode/*
+!**/.vscode/extensions.json
 *.swp
 *.swo
+
+# ==========================================
+# EEZ Studio (UI sinh tu tools/eez/)
+# ==========================================
+firmware/esp32-p4-chatbot/ui/*.log
+firmware/esp32-p4-chatbot/ui/*.err
+# Trang thai editor cua EEZ Studio (vung chon, zoom) — doi moi lan mo, khong
+# phai nguon thiet ke. Nguon that la design.eez-project.
+firmware/esp32-p4-chatbot/ui/*.eez-project-ui-state
+# Danh sach file EEZ Studio sinh ra — EEZ tu ghi lai moi lan build.
+firmware/esp32-p4-chatbot/ui/src/ui/.eez-project-build

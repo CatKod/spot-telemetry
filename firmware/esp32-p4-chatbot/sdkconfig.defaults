@@ -1,58 +1,15 @@
-# ESP32-P4 rev 1.0 (JC-ESP32P4-M3-DEV). ESP-IDF v5.5 is required: v6.0 drops
-# support for revisions below 3.0 entirely.
+# Chot target ngay trong defaults: thieu dong nay thi mot checkout sach (khong
+# co sdkconfig) se build cho "esp32" mac dinh cua IDF va hong ngay o buoc
+# bien dich. Da kiem chung: xoa sdkconfig -> reconfigure ra CONFIG_IDF_TARGET="esp32".
 CONFIG_IDF_TARGET="esp32p4"
 
-# Rev 1.0 and rev >= 3.0 are MUTUALLY EXCLUSIVE in ESP-IDF v5.5
-# (components/esp_hw_support/port/esp32p4/Kconfig.hw_support). Without this
-# switch the "Rev v1.0" minimum option does not even appear, and the build
-# defaults to rev 3.1 — a binary that refuses to boot on this board.
+CONFIG_LV_CONF_SKIP=y
+CONFIG_LV_COLOR_DEPTH_24=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_USE_OBSERVER=y
+CONFIG_LV_USE_SYSMON=y
+CONFIG_LV_USE_PERF_MONITOR=y
+CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
 CONFIG_ESP32P4_REV_MIN_100=y
-
-# Console qua UART0 (CH340 trên board, COM7) để đọc được log bằng bất kỳ
-# terminal nào. USB-Serial-JTAG không tạo COM port trên máy này nên log app
-# biến mất hoàn toàn — đây là lý do màn hình "không hiển thị gì" trước đây
-# không có log kèm theo để chẩn đoán.
-CONFIG_ESP_CONSOLE_UART_DEFAULT=y
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=n
-# Câu hỏi nhập từ console cũng đi UART0 (chatbot_console.c đổi theo).
-CONFIG_ESP_CONSOLE_UART_NUM=0
-CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
-
-# 32 MB PSRAM trên board này; giữ phần lớn trống cho framebuffer MIPI-DSI
-# và (sau này) cho trọng số model chạy local.
-CONFIG_SPIRAM=y
-CONFIG_SPIRAM_SPEED_200M=y
-# Octal-mode KHÔNG dùng ở đây: module x16, 200 MHz.
-CONFIG_SPIRAM_MODE_QUAD=n
-
-CONFIG_FREERTOS_HZ=1000
-CONFIG_COMPILER_OPTIMIZATION_SIZE=y
-
-CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
-CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
-
-# Hai slot OTA: node hiển thị gắn tường, nạp lại qua ESP32-C6 / Ethernet quan
-# trọng hơn chỗ trống flash.
-CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
-
-# LVGL 9.2.2 cho panel JD9365 10.1" (800x1280). Panel nhận RGB565 (16 bit) —
-# xem `port_display.c`: DPI pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565.
-# Đặt 16 ở đây để LVGL vẽ đúng định dạng driver gửi đi; để 24 sẽ lệch màu
-# và tốn gấp rưỡi băng thông PSRAM.
-CONFIG_LV_CONF_SKIP=y
-CONFIG_LV_COLOR_DEPTH_16=y
-# 1/10 màn hình 800x1280x2 = 204 KB/buffer, 2 buffer = 408 KB → LV_MEM chỉ cần
-# chứa widget, không chứa ảnh.
-CONFIG_LV_MEM_SIZE_KILOBYTES=96
-CONFIG_LV_DEF_REFR_PERIOD=33
-
-# Font: Montserrat latin. UI dùng ASCII (xem UI_NOTE trong ui_p4.c) vì ESP-IDF
-# chỉ nhúng Montserrat latin — chữ có dấu tiếng Việt sẽ thành ô vuông.
-CONFIG_LV_FONT_MONTSERRAT_28=y
-CONFIG_LV_FONT_MONTSERRAT_20=y
-CONFIG_LV_FONT_MONTSERRAT_14=y
-
-# DMA2D chép draw buffer sang framebuffer: bắt buộc để không đốt CPU.
-CONFIG_SOC_DMA2D_SUPPORTED=y

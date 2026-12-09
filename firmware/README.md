@@ -142,6 +142,10 @@ theo checklist `docs/hardware-bringup-checklist.md`.
 5. **~~Model `cactus` cho P4~~** — da kiem chung va loai bo: `cactus` khong phat
    hanh build cho ESP32/Xtensa/riscv32. P4 dung chatbot luat. Chi tiet:
    `firmware/esp32-p4-chatbot/MODULE.md`.
-6. ~~**Man hinh MIPI-DSI 2.8"**~~ — **da viet driver** `port_display.c` (ST7701S
-   v1.1.5, 1 lane, 480x640 RGB888, LVGL 9.2.2) + `ui_p4.c`. **Chua nhin thay
-   hinh that.** Cam ung `CST826` van chua lam — chua co ban do chan I2C.
+6. ~~**Man hinh MIPI-DSI**~~ — **xong**: `main/mipi_dsi_lcd_example_main.c`
+   (ST7701S 480x640 RGB888, 1 lane 500 Mbps, DPI 16 MHz, LVGL 9.2.2) + UI sinh
+   boi EEZ Studio (`ui/src/ui/`) dieu khien qua `main/chatbot_ui.c`. **Da nap
+   len board, man hinh hien thi dung.** Binary hien tai 612 320 B (ban dung lai
+   thuan tuy la 565 824 B, khop tung byte voi `mipi_dsi_panel.bin`).
+   **Con lai: cam ung chua lam** — chua xac dinh duoc IC va ban do chan I2C,
+   nen o nhap lieu + nut Gui chua nhan cham duoc.
