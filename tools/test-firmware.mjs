@@ -51,6 +51,14 @@ const SUITES = [
     ],
   },
   {
+    name: 'esp32_cam_health',
+    includes: ['firmware/esp32-cam/main'],
+    sources: [
+      'firmware/esp32-cam/test/test_cam_health.c',
+      'firmware/esp32-cam/main/cam_health.c',
+    ],
+  },
+  {
     name: 'esp32_p4_chat',
     includes: ['firmware/esp32-p4-chatbot/main'],
     sources: [
