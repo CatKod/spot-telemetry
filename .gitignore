@@ -91,6 +91,11 @@ Release/
 *.tflite
 *.onnx
 *.weights
+# Model Cactus/needle: 13.7 MB, và nó là *dữ liệu*, không phải nguồn.
+# `firmware/esp32-p4-chatbot-2/models/needle2.cact` phải được copy từ
+# D:\GitHub\needle2-esp32-p4\models (hoặc tải bằng tools/get_model.sh của
+# reference) trước khi flash — xem MODULE.md của project đó.
+*.cact
 
 # ==========================================
 # Python / Simulators / Tools

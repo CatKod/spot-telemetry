@@ -1,0 +1,53 @@
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# The board's flash is a GigaDevice part with the QE bit already set (status
+# 0x0200), so quad mode is available; this is what makes the 13.7 MB model copy
+# fast.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# THE BOARD ON THE DESK IS REVISION v1.0 (esptool flash_id: "revision v1.0").
+# IDF 5.5 makes "revision < 3.0" and "revision >= 3.0" mutually exclusive:
+#   components/esp_hw_support/port/esp32p4/Kconfig.hw_support
+# Without SELECTS_REV_LESS_V3 the only choices are rev 3.0/3.1, and the image
+# built that way is refused at boot on this chip. The reference project
+# (needle2-esp32-p4) was built on a rev 3.2 board and therefore runs 400 MHz and
+# PSRAM at 250 MHz; neither is available here:
+#   - 400 MHz requires rev >= 3.0 -> esp_system/port/soc/esp32p4/Kconfig.cpu:15
+#   - PSRAM 250 MHz requires rev >= 3.0 (the same rule stated in the reference
+#     project's sdkconfig.defaults)
+# So this build is 360 MHz / PSRAM HEX 200 MHz. That is the whole difference in
+# speed terms; the engine and the kernels are untouched.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+
+# in-package 16-line PSRAM, hex mode, 200 MHz (see the revision note above).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_HEX=y
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_360=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_ESP_TASK_WDT_EN=n
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_FREERTOS_HZ=1000
+
+# L2 cache line width: the model streams 8.85 MB of 2-bit weights per token, so the
+# per-line fetch overhead is what proj2bit pays for; 128B is selectable without
+# asking for a larger L2 (that would take SRAM away from the engine buffers).
+CONFIG_CACHE_L2_CACHE_LINE_128B=y
+
+# Console: UART0, the port the board is flashed over. The secondary USB-Serial-JTAG
+# is kept on so `idf.py monitor` works whichever way the board is plugged in -
+# this project has no other I/O path by design (no Wi-Fi, no HTTP).
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+
+# No networking, no SD card: those were the reference project's test surface,
+# removed here on purpose. One model instance, since nothing else can ask for a
+# second one.
+CONFIG_LWIP_MAX_SOCKETS=8
