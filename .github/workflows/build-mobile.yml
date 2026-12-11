@@ -1,0 +1,192 @@
+name: Build Mobile App (APK & Unsigned IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Nền tảng cần build"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - android
+          - ios
+      release_tag:
+        description: "Tag cho GitHub Release (để trống sẽ tự đặt mobile-v0.1.0-<run_number>)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+  EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+
+jobs:
+  build-android:
+    if: ${{ inputs.platform == 'all' || inputs.platform == 'android' }}
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Supabase Secrets
+        run: |
+          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]; then
+            echo "::warning::Chưa cấu hình EXPO_PUBLIC_SUPABASE_URL hoặc EXPO_PUBLIC_SUPABASE_ANON_KEY trong GitHub Repository Secrets. App sẽ không kết nối được Supabase."
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies (hoisted for RN Gradle)
+        run: pnpm install --frozen-lockfile --config.node-linker=hoisted
+
+      - name: Expo Prebuild (Android)
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --non-interactive --clean
+
+      - name: Build Release APK
+        working-directory: apps/mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk spot-telemetry-android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spot-telemetry-android-apk
+          path: apps/mobile/android/spot-telemetry-android.apk
+          if-no-files-found: error
+
+  build-ios:
+    if: ${{ inputs.platform == 'all' || inputs.platform == 'ios' }}
+    name: Build iOS Unsigned IPA (Sideload)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Supabase Secrets
+        run: |
+          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]; then
+            echo "::warning::Chưa cấu hình EXPO_PUBLIC_SUPABASE_URL hoặc EXPO_PUBLIC_SUPABASE_ANON_KEY trong GitHub Repository Secrets. App sẽ không kết nối được Supabase."
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies (hoisted for CocoaPods)
+        run: pnpm install --frozen-lockfile --config.node-linker=hoisted
+
+      - name: Expo Prebuild (iOS)
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform ios --non-interactive --clean
+
+      - name: Build Unsigned iOS App & Package IPA
+        working-directory: apps/mobile/ios
+        run: |
+          WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Building workspace=$WORKSPACE scheme=$SCHEME"
+
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            build
+
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Không tìm thấy file .app sau khi build"
+            exit 1
+          fi
+
+          rm -rf Payload spot-telemetry-ios-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -q spot-telemetry-ios-unsigned.ipa Payload
+          ls -lh spot-telemetry-ios-unsigned.ipa
+
+      - name: Upload iOS Unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spot-telemetry-ios-ipa
+          path: apps/mobile/ios/spot-telemetry-ios-unsigned.ipa
+          if-no-files-found: error
+
+  publish-release:
+    name: Create GitHub Release
+    needs: [build-android, build-ios]
+    if: ${{ always() && (needs.build-android.result == 'success' || needs.build-ios.result == 'success') }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Determine release tag
+        id: tag
+        run: |
+          if [ -n "${{ inputs.release_tag }}" ]; then
+            echo "name=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=mobile-v0.1.0-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: "Spot Telemetry Mobile (${{ steps.tag.outputs.name }})"
+          prerelease: true
+          generate_release_notes: true
+          files: release-assets/*
+          body: |
+            Bản build thử nghiệm cho **Spot Telemetry Mobile**:
+            - **Android:** tải `spot-telemetry-android.apk` và cài trực tiếp trên điện thoại Android.
+            - **iOS (Sideload):** tải `spot-telemetry-ios-unsigned.ipa`, dùng **Sideloadly** hoặc **AltStore** ký bằng Apple ID miễn phí rồi đẩy xuống iPhone.
