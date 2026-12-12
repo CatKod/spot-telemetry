@@ -1,28 +1,38 @@
 /**
- * Man hinh chinh cua app Mobile — ban do 10 o do + phien dang gui + lich su.
+ * Màn hình chính của app Mobile — bản đồ 10 ô đỗ + tra cứu + phiên đang gửi + lịch sử.
  */
 
 import { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { SlotGrid } from '../src/components/SlotGrid.tsx';
 import { SessionList } from '../src/components/SessionList.tsx';
 import { EventLog } from '../src/components/EventLog.tsx';
 import { LookupForm } from '../src/components/LookupForm.tsx';
+import { UpdateBanner } from '../src/components/UpdateBanner.tsx';
 import { useMobileDashboard, useNow } from '../src/lib/hooks.ts';
+import { useAppTheme } from '../src/lib/theme.tsx';
+import { useGithubAutoUpdater } from '../src/lib/updater.ts';
 
 type Tab = 'map' | 'lookup' | 'sessions' | 'history';
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: 'map', label: 'Bản đồ' },
   { key: 'lookup', label: 'Tra cứu' },
-  { key: 'sessions', label: 'Xe đang gửi' },
+  { key: 'sessions', label: 'Đang gửi' },
   { key: 'history', label: 'Lịch sử' },
 ];
 
 export default function HomeScreen() {
+  const { mode, colors, setMode } = useAppTheme();
   const { data, loading, error, refresh, realtime } = useMobileDashboard(10_000);
+  const {
+    state: updateState,
+    checkForUpdates,
+    triggerInstallOrDownload,
+    dismiss: dismissUpdate,
+  } = useGithubAutoUpdater({ autoDownloadOnAndroid: true });
   const now = useNow(1000);
   const [tab, setTab] = useState<Tab>('map');
 
@@ -30,51 +40,263 @@ export default function HomeScreen() {
   const sessions = useMemo(() => data?.sessions ?? [], [data]);
   const events = useMemo(() => data?.events ?? [], [data]);
 
-  return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar style="dark" />
-      <View style={styles.header}>
-        <Text style={styles.title}>Bãi đỗ xe thông minh</Text>
-        <Text style={styles.subtitle}>
-          {overview
-            ? `Còn trống: ${overview.freeCount} / ${overview.totalSlots}`
-            : 'Đang tải trạng thái…'}
-        </Text>
-        {overview?.full ? (
-          <View style={styles.fullBanner}>
-            <Text style={styles.fullText}>BÃI ĐẦY — không còn chỗ trống</Text>
-          </View>
-        ) : null}
-        {realtime.live ? (
-          <View style={styles.liveBadge}>
-            <Text style={styles.liveText}>● Đang nhận dữ liệu trực tiếp</Text>
-          </View>
-        ) : null}
-      </View>
+  const totalSlots = overview && overview.totalSlots > 0 ? overview.totalSlots : 10;
+  const freeCount = overview?.freeCount ?? 0;
+  const occupiedCount = overview
+    ? overview.slots.filter((s) => s.status === 'OCCUPIED').length
+    : 0;
+  const usedRatio = overview
+    ? Math.min(100, Math.max(0, Math.round(((totalSlots - freeCount) / totalSlots) * 100)))
+    : 0;
 
-      <View style={styles.tabRow}>
-        {TABS.map((t) => (
-          <Text
-            key={t.key}
-            onPress={() => setTab(t.key)}
-            style={[styles.tab, tab === t.key && styles.tabActive]}
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.canvas }]}>
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+
+      <View
+        style={[
+          styles.header,
+          { backgroundColor: colors.surface, borderBottomColor: colors.borderSubtle },
+        ]}
+      >
+        <View style={styles.brandRow}>
+          <View style={styles.brandLeft}>
+            <View style={[styles.brandMark, { backgroundColor: colors.accent }]}>
+              <Text style={[styles.brandMarkText, { color: colors.inkInverse }]}>P</Text>
+            </View>
+            <View>
+              <Text style={[styles.title, { color: colors.inkPrimary }]}>Spot Telemetry</Text>
+              <Pressable
+                onPress={() => void checkForUpdates({ manual: true })}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Kiểm tra bản cập nhật trên GitHub"
+              >
+                <Text style={[styles.subtitle, { color: colors.inkSecondary }]}>
+                  {updateState.status === 'checking'
+                    ? 'Đang kiểm tra cập nhật…'
+                    : updateState.status === 'up-to-date'
+                      ? `${updateState.currentTag} · Bản mới nhất`
+                      : `${updateState.currentTag} · Chạm để kiểm tra cập nhật`}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View
+            style={[
+              styles.themeToggle,
+              { backgroundColor: colors.muted, borderColor: colors.borderSubtle },
+            ]}
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Chọn giao diện sáng hoặc tối"
           >
-            {t.label}
-          </Text>
-        ))}
+            <Pressable
+              onPress={() => setMode('light')}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: mode === 'light' }}
+              style={[
+                styles.themeBtn,
+                mode === 'light' && { backgroundColor: colors.surface },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.themeBtnText,
+                  { color: mode === 'light' ? colors.inkPrimary : colors.inkSecondary },
+                ]}
+              >
+                ☀ Sáng
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setMode('dark')}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: mode === 'dark' }}
+              style={[
+                styles.themeBtn,
+                mode === 'dark' && { backgroundColor: colors.surface },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.themeBtnText,
+                  { color: mode === 'dark' ? colors.inkPrimary : colors.inkSecondary },
+                ]}
+              >
+                ☾ Tối
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Hero Occupancy Card */}
+        <View
+          style={[
+            styles.heroCard,
+            {
+              backgroundColor: colors.subtle,
+              borderColor: overview?.full ? colors.occBorder : colors.borderSubtle,
+            },
+          ]}
+        >
+          <View style={styles.heroTop}>
+            <View>
+              <Text style={[styles.heroEyebrow, { color: colors.inkMuted }]}>
+                CHỖ TRỐNG HIỆN TẠI
+              </Text>
+              <View style={styles.heroCountRow}>
+                <Text
+                  style={[
+                    styles.heroCountBig,
+                    { color: overview?.full ? colors.occInk : colors.freeInk },
+                  ]}
+                >
+                  {overview ? freeCount : '—'}
+                </Text>
+                <Text style={[styles.heroCountTotal, { color: colors.inkMuted }]}>
+                  / {totalSlots} ô
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.heroBadges}>
+              {realtime.live ? (
+                <View
+                  style={[
+                    styles.pill,
+                    { backgroundColor: colors.freeBg, borderColor: colors.freeBorder },
+                  ]}
+                >
+                  <Text style={[styles.pillText, { color: colors.freeInk }]}>● Trực tiếp</Text>
+                </View>
+              ) : null}
+              <View
+                style={[
+                  styles.pill,
+                  {
+                    backgroundColor: overview?.full ? colors.occBg : colors.accentSoft,
+                    borderColor: overview?.full ? colors.occBorder : colors.accentBorder,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.pillText,
+                    { color: overview?.full ? colors.occInk : colors.accent },
+                  ]}
+                >
+                  {overview?.full ? 'BÃI ĐẦY' : `${occupiedCount} đang đỗ`}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={[styles.progressTrack, { backgroundColor: colors.muted }]}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${usedRatio}%`,
+                  backgroundColor: overview?.full ? colors.occDot : colors.accent,
+                },
+              ]}
+            />
+          </View>
+
+          {overview?.full ? (
+            <View
+              style={[
+                styles.fullBanner,
+                { backgroundColor: colors.occBg, borderColor: colors.occBorder },
+              ]}
+            >
+              <Text style={[styles.fullText, { color: colors.occInk }]}>
+                BÃI ĐẦY (10/10) — Tạm ngừng mở cổng tự động
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* Segmented Tab Bar */}
+        <View
+          style={[
+            styles.tabBar,
+            { backgroundColor: colors.muted, borderColor: colors.borderSubtle },
+          ]}
+          accessibilityRole="tablist"
+        >
+          {TABS.map((t) => {
+            const active = tab === t.key;
+            return (
+              <Pressable
+                key={t.key}
+                onPress={() => setTab(t.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.tabItem,
+                  active && { backgroundColor: colors.surface },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabLabel,
+                    { color: active ? colors.inkPrimary : colors.inkSecondary },
+                  ]}
+                >
+                  {t.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       <ScrollView
         style={styles.content}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />}
+        contentContainerStyle={styles.contentInner}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={refresh}
+            tintColor={colors.accent}
+            colors={[colors.accent]}
+          />
+        }
       >
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <UpdateBanner
+          state={updateState}
+          onAction={() => void triggerInstallOrDownload()}
+          onRetryCheck={() => void checkForUpdates({ manual: true })}
+          onDismiss={dismissUpdate}
+        />
+
+        {error ? (
+          <View
+            style={[
+              styles.errorBox,
+              { backgroundColor: colors.occBg, borderColor: colors.occBorder },
+            ]}
+          >
+            <Text style={[styles.errorText, { color: colors.occInk }]}>{error}</Text>
+          </View>
+        ) : null}
 
         {tab === 'map' ? (
           overview ? (
             <SlotGrid slots={overview.slots} />
           ) : (
-            <Text style={styles.empty}>Chưa tải được trạng thái ô đỗ.</Text>
+            <View
+              style={[
+                styles.emptyBox,
+                { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+              ]}
+            >
+              <Text style={[styles.emptyText, { color: colors.inkMuted }]}>
+                Chưa tải được trạng thái ô đỗ. Kéo xuống để làm mới.
+              </Text>
+            </View>
           )
         ) : null}
 
@@ -91,83 +313,170 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#f8fafc',
   },
   header: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    gap: 12,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  brandLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  brandMark: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandMarkText: {
+    fontSize: 18,
+    fontWeight: '800',
   },
   title: {
-    fontSize: 22,
+    fontSize: 17,
     fontWeight: '700',
-    color: '#0f172a',
+    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 15,
-    color: '#475569',
-    marginTop: 4,
+    fontSize: 12,
+    marginTop: 1,
   },
-  fullBanner: {
-    backgroundColor: '#dc2626',
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    marginTop: 8,
+  themeToggle: {
+    flexDirection: 'row',
+    padding: 3,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 2,
   },
-  fullText: {
-    color: '#ffffff',
-    fontWeight: '700',
-    textAlign: 'center',
-    fontSize: 14,
+  themeBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 7,
   },
-  liveBadge: {
-    backgroundColor: '#dcfce7',
-    borderRadius: 999,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    marginTop: 8,
-    alignSelf: 'flex-start',
-  },
-  liveText: {
-    color: '#15803d',
+  themeBtnText: {
     fontSize: 12,
     fontWeight: '600',
   },
-  tabRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 8,
+  heroCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
+    gap: 10,
   },
-  tab: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: '#e2e8f0',
-    color: '#334155',
-    fontSize: 13,
+  heroTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  heroEyebrow: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+  },
+  heroCountRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+    marginTop: 2,
+  },
+  heroCountBig: {
+    fontSize: 32,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  heroCountTotal: {
+    fontSize: 15,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  heroBadges: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  pill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  pillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  progressTrack: {
+    height: 7,
+    borderRadius: 999,
     overflow: 'hidden',
   },
-  tabActive: {
-    backgroundColor: '#0f172a',
-    color: '#ffffff',
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  fullBanner: {
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+  },
+  fullText: {
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  tabBar: {
+    flexDirection: 'row',
+    padding: 3,
+    borderRadius: 11,
+    borderWidth: 1,
+    gap: 3,
+  },
+  tabItem: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  tabLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   content: {
     flex: 1,
-    paddingHorizontal: 20,
-    paddingBottom: 24,
   },
-  error: {
-    color: '#b91c1c',
+  contentInner: {
+    padding: 16,
+    paddingBottom: 32,
+    gap: 14,
+  },
+  errorBox: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 12,
+  },
+  errorText: {
     fontSize: 13,
-    marginBottom: 8,
+    fontWeight: '600',
   },
-  empty: {
-    color: '#64748b',
-    fontSize: 14,
+  emptyBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 24,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 13.5,
     textAlign: 'center',
-    marginTop: 16,
   },
 });

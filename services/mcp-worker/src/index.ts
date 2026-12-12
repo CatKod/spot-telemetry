@@ -18,6 +18,8 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   MQTT_URL?: string;
+  MQTT_USER?: string;
+  MQTT_PASS?: string;
   MQTT_TOPIC_PREFIX?: string;
   ADMIN_TOKEN?: string;
 }
@@ -58,6 +60,8 @@ async function publishCommand(
 
   const client = mqtt.connect(env.MQTT_URL, {
     clientId: `mcp-worker-${crypto.randomUUID().slice(0, 8)}`,
+    username: env.MQTT_USER || undefined,
+    password: env.MQTT_PASS || undefined,
     clean: true,
     connectTimeout: 10_000,
   });
@@ -88,14 +92,19 @@ async function publishCommand(
   }
 }
 
+const CORS_HEADERS: Record<string, string> = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers':
+    'content-type, authorization, mcp-session-id, mcp-protocol-version',
+  'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+};
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'content-type': 'application/json',
-      'access-control-allow-origin': '*',
-      'access-control-allow-headers': 'content-type, authorization, mcp-session-id',
-      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      ...CORS_HEADERS,
     },
   });
 }
@@ -151,7 +160,7 @@ async function handleToolCall(
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204 });
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
     const url = new URL(request.url);
@@ -161,8 +170,18 @@ export default {
       return jsonResponse({ status: 'ok', tools: TOOLS.map((t) => t.name) });
     }
 
-    // Danh sach tool (GET /mcp) — cho client de kiem tra.
+    // Stateless session close (MCP Streamable HTTP spec).
+    if (request.method === 'DELETE' && (url.pathname === '/mcp' || url.pathname === '/')) {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    // GET /mcp: Streamable HTTP client xin SSE -> tra 405 (stateless POST-only);
+    // trinh duyet / curl kiem tra nhanh -> tra danh sach tool.
     if (request.method === 'GET' && (url.pathname === '/mcp' || url.pathname === '/')) {
+      const accept = request.headers.get('accept') ?? '';
+      if (accept.includes('text/event-stream')) {
+        return new Response(null, { status: 405, headers: { ...CORS_HEADERS, allow: 'POST, OPTIONS, DELETE' } });
+      }
       return jsonResponse(listToolsPayload());
     }
 
@@ -196,8 +215,11 @@ export default {
             serverInfo: { name: 'spot-telemetry-mcp', version: '0.1.0' },
           })
         );
-      } else if (method === 'notifications/initialized') {
-        // Notification — khong can response.
+      } else if (
+        (typeof method === 'string' && method.startsWith('notifications/')) ||
+        req.id === undefined
+      ) {
+        // JSON-RPC notification — khong tra response.
       } else if (method === 'tools/list') {
         responses.push(rpcResult(req.id, listToolsPayload()));
       } else if (method === 'tools/call') {
@@ -221,7 +243,7 @@ export default {
     }
 
     if (responses.length === 0) {
-      return new Response(null, { status: 202 });
+      return new Response(null, { status: 202, headers: CORS_HEADERS });
     }
     return jsonResponse(Array.isArray(payload) ? responses : responses[0]);
   },

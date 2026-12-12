@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDashboard, useNow } from './lib/hooks.ts';
+import { useTheme } from './lib/theme.ts';
+import { ThemeToggle } from './components/ThemeToggle.tsx';
 import { OverviewBanner } from './components/OverviewBanner.tsx';
 import { SlotGrid } from './components/SlotGrid.tsx';
 import { LookupForm } from './components/LookupForm.tsx';
@@ -15,7 +17,22 @@ function formatClock(date: Date): string {
   });
 }
 
+function RefreshIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M21 12a9 9 0 1 1-2.64-6.36M21 4v5h-5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export default function App() {
+  const { theme, setTheme } = useTheme();
   const { data, loading, error, refresh, realtime } = useDashboard(10_000);
   const now = useNow(1000);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
@@ -33,7 +50,7 @@ export default function App() {
 
   let syncDotClass = 'sync-dot';
   let syncLabel = lastSyncedAt
-    ? `Cập nhật lúc ${formatClock(lastSyncedAt)}`
+    ? `Đồng bộ ${formatClock(lastSyncedAt)}`
     : 'Đang kết nối dữ liệu…';
 
   if (error) {
@@ -52,23 +69,29 @@ export default function App() {
             P
           </div>
           <div>
-            <h1 className="brand-title">Bãi đỗ xe thông minh</h1>
-            <p className="brand-subtitle">Trạng thái chỗ trống và tra cứu xe đang gửi</p>
+            <h1 className="brand-title">Spot Telemetry</h1>
+            <p className="brand-subtitle">Bãi đỗ xe thông minh 10 ô · Tra cứu chỗ trống & xe đang gửi</p>
           </div>
         </div>
 
         <div className="header-controls">
-          <span className="sync-status" aria-live="polite">
+          <span className="sync-pill" aria-live="polite">
             <span className={syncDotClass} aria-hidden="true" />
-            <span>{syncLabel}</span>
+            <span className="tabular">{syncLabel}</span>
           </span>
+
           {realtime.live ? (
             <span className="live-badge" title="Đang nhận dữ liệu trực tiếp từ Supabase Realtime">
-              ● Kết nối trực tiếp
+              <span className="live-badge-dot" aria-hidden="true" />
+              Trực tiếp
             </span>
           ) : null}
+
+          <ThemeToggle theme={theme} onChange={setTheme} />
+
           <button type="button" className="btn" onClick={refresh} disabled={loading}>
-            {loading ? 'Đang tải…' : 'Làm mới'}
+            <RefreshIcon />
+            <span>{loading ? 'Đang tải…' : 'Làm mới'}</span>
           </button>
         </div>
       </header>
@@ -103,8 +126,8 @@ export default function App() {
       </main>
 
       <footer className="app-footer">
-        <span>Spot Telemetry — Bãi đỗ xe tự động 10 ô</span>
-        <span>Tự động cập nhật mỗi 10 giây</span>
+        <span>Spot Telemetry · Hệ thống bãi đỗ xe thông minh 10 ô (RFID + ESP32-CAM)</span>
+        <span>Tự động đồng bộ Realtime + dự phòng mỗi 10 giây</span>
       </footer>
     </div>
   );

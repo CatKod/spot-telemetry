@@ -56,6 +56,75 @@ function uuid(): string {
   return crypto.randomUUID();
 }
 
+const SLOT_SCHEMA = {
+  type: 'object',
+  required: ['slot_number', 'status', 'is_locked'],
+  properties: {
+    slot_number: { type: 'integer', minimum: 1, maximum: 10 },
+    row_group: { type: 'integer', enum: [1, 2] },
+    status: { type: 'string', enum: ['FREE', 'OCCUPIED', 'MAINTENANCE'] },
+    is_locked: { type: 'boolean' },
+    updated_at: { type: 'string' },
+  },
+} as const;
+
+const SESSION_SCHEMA = {
+  type: 'object',
+  required: ['id', 'rfid_uid', 'status', 'time_in'],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    rfid_uid: { type: 'string' },
+    plate_in: { type: ['string', 'null'] },
+    plate_out: { type: ['string', 'null'] },
+    plate_verified: { type: 'boolean' },
+    status: {
+      type: 'string',
+      enum: ['ACTIVE', 'COMPLETED', 'ALERT_MISMATCH', 'CANCELLED'],
+    },
+    time_in: { type: 'string' },
+    time_out: { type: ['string', 'null'] },
+    fee_amount: { type: 'integer' },
+    duration_minutes: {
+      type: ['integer', 'null'],
+      description: 'So phut da gui, tinh san o server de AI khong phai tu tinh lai.',
+    },
+  },
+} as const;
+
+const GATE_EVENT_SCHEMA = {
+  type: 'object',
+  required: ['id', 'direction', 'action_taken', 'created_at'],
+  properties: {
+    id: { type: 'integer' },
+    direction: { type: 'string', enum: ['IN', 'OUT'] },
+    rfid_uid: { type: ['string', 'null'] },
+    detected_plate: { type: ['string', 'null'] },
+    matched_session_id: { type: ['string', 'null'] },
+    action_taken: {
+      type: 'string',
+      enum: ['OPENED_AUTO', 'OPENED_ADMIN', 'DENIED_FULL', 'DENIED_MISMATCH'],
+    },
+    image_url: { type: ['string', 'null'] },
+    created_at: { type: 'string' },
+  },
+} as const;
+
+const DEVICE_STATUS_SCHEMA = {
+  type: 'object',
+  required: ['device_id', 'is_online'],
+  properties: {
+    device_id: {
+      type: 'string',
+      enum: ['esp32-s3', 'stm32h7', 'esp32-cam', 'esp32-p4'],
+    },
+    is_online: { type: 'boolean' },
+    rssi: { type: ['integer', 'null'] },
+    uptime_sec: { type: 'integer' },
+    last_error: { type: ['string', 'null'] },
+    last_seen: { type: 'string' },
+  },
+} as const;
+
 // ---------------------------------------------------------------------------
 // get_parking_status
 // ---------------------------------------------------------------------------
@@ -71,7 +140,7 @@ const getParkingStatus: ToolDefinition = {
       free_count: { type: 'integer', minimum: 0, maximum: 10 },
       total_slots: { type: 'integer', const: 10 },
       full: { type: 'boolean' },
-      slots: { type: 'array', minItems: 10, maxItems: 10, items: { $ref: '#/$defs/slot' } },
+      slots: { type: 'array', minItems: 10, maxItems: 10, items: SLOT_SCHEMA },
       updated_at: { type: 'string' },
     },
   },
@@ -92,14 +161,19 @@ const getParkingStatus: ToolDefinition = {
       updated_at: row.updated_at,
     }));
 
-    const freeCount = slots.filter((s) => s.status === 'FREE').length;
+    const freeCount = slots.filter((s) => s.status === 'FREE' && !s.is_locked).length;
+    const latestUpdatedAt = slots.reduce<string | null>((latest, s) => {
+      if (!s.updated_at) return latest;
+      if (!latest || s.updated_at > latest) return s.updated_at;
+      return latest;
+    }, null);
 
     return {
       free_count: freeCount,
       total_slots: 10,
       full: freeCount === 0,
       slots,
-      updated_at: slots[0]?.updated_at ?? new Date().toISOString(),
+      updated_at: latestUpdatedAt ?? new Date().toISOString(),
     };
   },
 };
@@ -133,7 +207,7 @@ const getActiveSessions: ToolDefinition = {
     required: ['count', 'sessions'],
     properties: {
       count: { type: 'integer', minimum: 0 },
-      sessions: { type: 'array', items: { $ref: '#/$defs/session' } },
+      sessions: { type: 'array', items: SESSION_SCHEMA },
     },
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -191,7 +265,7 @@ const getGateEvents: ToolDefinition = {
     required: ['count', 'events'],
     properties: {
       count: { type: 'integer', minimum: 0 },
-      events: { type: 'array', items: { $ref: '#/$defs/gateEvent' } },
+      events: { type: 'array', items: GATE_EVENT_SCHEMA },
     },
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -242,7 +316,7 @@ const getDeviceHealth: ToolDefinition = {
     properties: {
       count: { type: 'integer', minimum: 0, maximum: 4 },
       all_online: { type: 'boolean' },
-      devices: { type: 'array', items: { $ref: '#/$defs/deviceStatus' } },
+      devices: { type: 'array', items: DEVICE_STATUS_SCHEMA },
     },
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },

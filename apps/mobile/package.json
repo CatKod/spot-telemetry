@@ -17,6 +17,8 @@
     "@spot-telemetry/shared-types": "workspace:*",
     "@spot-telemetry/supabase-client": "workspace:*",
     "expo": "~58.1.1",
+    "expo-file-system": "~58.0.16",
+    "expo-intent-launcher": "~58.0.3",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.34",
     "expo-status-bar": "~58.0.5",

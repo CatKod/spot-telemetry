@@ -14,6 +14,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: 'vn.spot.telemetry',
+    permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
   },
   web: {
     bundler: 'metro',

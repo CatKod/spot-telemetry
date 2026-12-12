@@ -6,6 +6,8 @@ import {
   loadAdminDashboard,
   pickFallbackQueue,
 } from './lib/data.ts';
+import { useTheme } from './lib/theme.ts';
+import { ThemeToggle } from './components/ThemeToggle.tsx';
 import { DeviceHealth } from './components/DeviceHealth.tsx';
 import { EventLog } from './components/EventLog.tsx';
 import { FallbackQueue } from './components/FallbackQueue.tsx';
@@ -30,6 +32,7 @@ function formatClock(date: Date | null): string {
 }
 
 export default function App() {
+  const { theme, setTheme } = useTheme();
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -99,7 +102,7 @@ export default function App() {
           pollIntervalMs: 0,
           onChange: () => void fetchDashboard('refresh'),
           onStatus: (status) => setRealtimeLive(status === 'SUBSCRIBED'),
-        }
+        },
       );
     } catch {
       setRealtimeLive(false);
@@ -120,13 +123,12 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-brand">
           <div className="brand-mark" aria-hidden="true">
-            <span className="brand-mark-bar" />
-            <span className="brand-mark-dot" />
+            ST
           </div>
           <div>
-            <h1 className="app-title">Điều hành bãi đỗ xe Spot Telemetry</h1>
+            <h1 className="app-title">Điều hành Spot Telemetry</h1>
             <p className="app-subtitle">
-              Giám sát 10 ô đỗ, hàng đợi cổng ESP32-CAM, thanh chắn Servo và 4 bo mạch MCU
+              Giám sát 10 ô đỗ, hàng đợi fallback ESP32-CAM, thanh chắn Servo và 4 bo mạch MCU
             </p>
           </div>
         </div>
@@ -140,13 +142,16 @@ export default function App() {
             >
               {overview ? (overview.full ? 'Bãi đã đầy' : 'Bãi còn chỗ') : 'Đang đồng bộ'}
             </span>
-            <span className="sync-time tabular">
-              Cập nhật: {formatClock(lastUpdated)}
-            </span>
+            <span className="sync-time tabular">Đồng bộ: {formatClock(lastUpdated)}</span>
             {realtimeLive ? (
-              <span className="live-badge">● Kết nối trực tiếp</span>
+              <span className="live-badge">
+                <span className="live-badge-dot" aria-hidden="true" />
+                Trực tiếp
+              </span>
             ) : null}
           </div>
+
+          <ThemeToggle theme={theme} onChange={setTheme} />
 
           <div className="topbar-buttons">
             <button
@@ -154,7 +159,7 @@ export default function App() {
               className={`btn btn--sm ${autoRefresh ? 'btn--ghost' : 'btn--secondary'}`}
               onClick={() => setAutoRefresh((prev) => !prev)}
             >
-              {autoRefresh ? 'Tự động làm mới: Bật' : 'Tự động làm mới: Tắt'}
+              {autoRefresh ? 'Tự làm mới: Bật' : 'Tự làm mới: Tắt'}
             </button>
             <button
               type="button"
@@ -162,7 +167,7 @@ export default function App() {
               disabled={refreshing || loading}
               onClick={() => void handleManualRefresh()}
             >
-              {refreshing ? 'Đang làm mới...' : 'Làm mới dữ liệu'}
+              {refreshing ? 'Đang làm mới...' : 'Làm mới'}
             </button>
           </div>
         </div>
@@ -170,7 +175,7 @@ export default function App() {
 
       <main className="main-container">
         {error ? (
-          <div className="notice notice--error notice--banner" role="alert">
+          <div className="notice notice--error" role="alert">
             <div>
               <strong>Lỗi tải dữ liệu</strong>
               <p className="notice-detail">{error}</p>

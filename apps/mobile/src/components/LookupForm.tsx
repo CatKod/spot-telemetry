@@ -1,5 +1,5 @@
 /**
- * Form tra cuu xe dang gui theo bien so hoac 4 ky tu cuoi the RFID.
+ * Form tra cứu xe đang gửi theo biển số hoặc 4 ký tự cuối thẻ RFID.
  */
 
 import { useState } from 'react';
@@ -10,6 +10,7 @@ import {
   sessionDurationMinutes,
   sessionEstimatedFee,
 } from '../lib/data.ts';
+import { useAppTheme } from '../lib/theme.tsx';
 
 export interface LookupFormProps {
   now: Date;
@@ -37,10 +38,16 @@ function formatDuration(minutes: number): string {
 function formatTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('vi-VN', { hour12: false });
+  return d.toLocaleString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+  });
 }
 
 export function LookupForm({ now }: LookupFormProps) {
+  const { colors } = useAppTheme();
   const [plate, setPlate] = useState('');
   const [rfidSuffix, setRfidSuffix] = useState('');
   const [loading, setLoading] = useState(false);
@@ -81,15 +88,34 @@ export function LookupForm({ now }: LookupFormProps) {
 
   return (
     <View style={styles.container}>
-      <View style={styles.formCard}>
+      <View
+        style={[
+          styles.formCard,
+          { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+        ]}
+      >
+        <View>
+          <Text style={[styles.heading, { color: colors.inkPrimary }]}>Tra cứu xe đang gửi</Text>
+          <Text style={[styles.subheading, { color: colors.inkSecondary }]}>
+            Nhập biển số xe hoặc 4 ký tự cuối thẻ RFID
+          </Text>
+        </View>
+
         <View style={styles.field}>
-          <Text style={styles.label}>Biển số xe</Text>
+          <Text style={[styles.label, { color: colors.inkPrimary }]}>Biển số xe</Text>
           <TextInput
-            style={styles.input}
+            style={[
+              styles.input,
+              {
+                backgroundColor: colors.subtle,
+                borderColor: colors.borderStrong,
+                color: colors.inkPrimary,
+              },
+            ]}
             value={plate}
             onChangeText={setPlate}
             placeholder="VD: 51A-12345"
-            placeholderTextColor="#64748b"
+            placeholderTextColor={colors.inkMuted}
             maxLength={16}
             autoCapitalize="characters"
             autoCorrect={false}
@@ -100,13 +126,22 @@ export function LookupForm({ now }: LookupFormProps) {
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>4 ký tự cuối thẻ RFID</Text>
+          <Text style={[styles.label, { color: colors.inkPrimary }]}>
+            4 ký tự cuối thẻ RFID
+          </Text>
           <TextInput
-            style={styles.input}
+            style={[
+              styles.input,
+              {
+                backgroundColor: colors.subtle,
+                borderColor: colors.borderStrong,
+                color: colors.inkPrimary,
+              },
+            ]}
             value={rfidSuffix}
             onChangeText={setRfidSuffix}
             placeholder="VD: 9A3F"
-            placeholderTextColor="#64748b"
+            placeholderTextColor={colors.inkMuted}
             maxLength={4}
             autoCapitalize="characters"
             autoCorrect={false}
@@ -120,13 +155,14 @@ export function LookupForm({ now }: LookupFormProps) {
           <Pressable
             style={({ pressed }) => [
               styles.primaryButton,
-              loading && styles.primaryButtonDisabled,
-              pressed && !loading && styles.primaryButtonPressed,
+              { backgroundColor: colors.accent },
+              loading && styles.disabled,
+              pressed && !loading && styles.pressed,
             ]}
             onPress={handleSearch}
             disabled={loading}
           >
-            <Text style={styles.primaryButtonText}>
+            <Text style={[styles.primaryButtonText, { color: colors.inkInverse }]}>
               {loading ? 'Đang tra cứu…' : 'Tra cứu xe'}
             </Text>
           </Pressable>
@@ -135,52 +171,108 @@ export function LookupForm({ now }: LookupFormProps) {
             <Pressable
               style={({ pressed }) => [
                 styles.secondaryButton,
-                pressed && !loading && styles.secondaryButtonPressed,
+                { backgroundColor: colors.subtle, borderColor: colors.borderStrong },
+                pressed && !loading && styles.pressed,
               ]}
               onPress={handleReset}
               disabled={loading}
             >
-              <Text style={styles.secondaryButtonText}>Nhập lại</Text>
+              <Text style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}>
+                Nhập lại
+              </Text>
             </Pressable>
           ) : null}
         </View>
 
         {error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
+          <View
+            style={[
+              styles.errorBox,
+              { backgroundColor: colors.occBg, borderColor: colors.occBorder },
+            ]}
+          >
+            <Text style={[styles.errorText, { color: colors.occInk }]}>{error}</Text>
           </View>
         ) : null}
       </View>
 
       {hasSearched && !error ? (
         sessions.length === 0 ? (
-          <Text style={styles.empty}>
-            Không tìm thấy xe đang gửi khớp với thông tin đã nhập. Vui lòng kiểm tra lại biển số hoặc 4 ký tự cuối thẻ RFID.
-          </Text>
+          <View
+            style={[
+              styles.emptyBox,
+              { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+            ]}
+          >
+            <Text style={[styles.empty, { color: colors.inkMuted }]}>
+              Không tìm thấy xe đang gửi khớp với thông tin đã nhập.
+            </Text>
+          </View>
         ) : (
           <View style={styles.results}>
-            <Text style={styles.resultsHeading}>
+            <Text style={[styles.resultsHeading, { color: colors.inkSecondary }]}>
               Tìm thấy {sessions.length} phiên đang gửi phù hợp
             </Text>
             {sessions.map((item) => {
               const minutes = sessionDurationMinutes(item, now);
               const fee = sessionEstimatedFee(item, now);
               return (
-                <View key={item.id} style={styles.card}>
+                <View
+                  key={item.id}
+                  style={[
+                    styles.card,
+                    { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+                  ]}
+                >
                   <View style={styles.row}>
-                    <Text style={styles.plate}>
-                      {item.plate_in ?? 'Chưa đọc được biển số'}
-                    </Text>
-                    {item.plate_verified ? null : (
-                      <Text style={styles.badgeWarn}>Chưa xác minh</Text>
-                    )}
+                    <View
+                      style={[
+                        styles.plateTag,
+                        { backgroundColor: colors.plateBg, borderColor: colors.plateBorder },
+                      ]}
+                    >
+                      <Text style={[styles.plateText, { color: colors.plateInk }]}>
+                        {item.plate_in ?? 'Chưa đọc biển số'}
+                      </Text>
+                    </View>
+                    {!item.plate_verified ? (
+                      <View
+                        style={[
+                          styles.badgeWarn,
+                          { backgroundColor: colors.warnBg, borderColor: colors.warnBorder },
+                        ]}
+                      >
+                        <Text style={[styles.badgeWarnText, { color: colors.warnInk }]}>
+                          Chưa xác minh
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
-                  <Text style={styles.meta}>Thẻ RFID: {item.rfid_uid}</Text>
-                  <Text style={styles.meta}>Vào lúc: {formatTime(item.time_in)}</Text>
-                  <Text style={styles.meta}>
-                    Đang gửi: {formatDuration(minutes)} · Phí dự kiến:{' '}
-                    {fee.toLocaleString('vi-VN')} VND
+
+                  <Text style={[styles.meta, { color: colors.inkSecondary }]}>
+                    Thẻ RFID: {item.rfid_uid}
                   </Text>
+
+                  <View style={styles.metricsRow}>
+                    <View style={styles.metric}>
+                      <Text style={[styles.metricLabel, { color: colors.inkMuted }]}>Giờ vào</Text>
+                      <Text style={[styles.metricValue, { color: colors.inkPrimary }]}>
+                        {formatTime(item.time_in)}
+                      </Text>
+                    </View>
+                    <View style={styles.metric}>
+                      <Text style={[styles.metricLabel, { color: colors.inkMuted }]}>Thời gian</Text>
+                      <Text style={[styles.metricValue, { color: colors.inkPrimary }]}>
+                        {formatDuration(minutes)}
+                      </Text>
+                    </View>
+                    <View style={styles.metric}>
+                      <Text style={[styles.metricLabel, { color: colors.inkMuted }]}>Phí tạm tính</Text>
+                      <Text style={[styles.metricValue, { color: colors.accent }]}>
+                        {fee.toLocaleString('vi-VN')} đ
+                      </Text>
+                    </View>
+                  </View>
                 </View>
               );
             })}
@@ -196,12 +288,18 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   formCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: 16,
+    padding: 16,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
     gap: 12,
+  },
+  heading: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  subheading: {
+    fontSize: 12.5,
+    marginTop: 2,
   },
   field: {
     gap: 6,
@@ -209,17 +307,14 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#0f172a',
   },
   input: {
-    backgroundColor: '#ffffff',
     borderWidth: 1,
-    borderColor: '#e2e8f0',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    color: '#0f172a',
+    fontWeight: '600',
   },
   actions: {
     flexDirection: 'row',
@@ -228,98 +323,113 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     flex: 1,
-    backgroundColor: '#0f172a',
     borderRadius: 10,
     paddingVertical: 12,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  primaryButtonDisabled: {
-    opacity: 0.6,
-  },
-  primaryButtonPressed: {
-    opacity: 0.85,
   },
   primaryButtonText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 14.5,
+    fontWeight: '700',
   },
   secondaryButton: {
-    backgroundColor: '#ffffff',
     borderWidth: 1,
-    borderColor: '#e2e8f0',
     borderRadius: 10,
     paddingVertical: 12,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryButtonPressed: {
-    backgroundColor: '#f8fafc',
-  },
   secondaryButtonText: {
-    color: '#0f172a',
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '600',
   },
+  disabled: {
+    opacity: 0.55,
+  },
+  pressed: {
+    opacity: 0.85,
+  },
   errorBox: {
-    backgroundColor: '#fef2f2',
     borderWidth: 1,
-    borderColor: '#fecaca',
     borderRadius: 10,
     padding: 10,
   },
   errorText: {
-    color: '#b91c1c',
     fontSize: 13,
+    fontWeight: '500',
   },
   results: {
     gap: 10,
   },
   resultsHeading: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
-    color: '#0f172a',
   },
   card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    gap: 8,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    gap: 8,
   },
-  plate: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0f172a',
+  plateTag: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1.5,
+  },
+  plateText: {
+    fontSize: 15,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   badgeWarn: {
-    backgroundColor: '#fef3c7',
-    color: '#92400e',
-    fontSize: 11,
-    fontWeight: '600',
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: 999,
-    overflow: 'hidden',
+    borderWidth: 1,
+  },
+  badgeWarnText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   meta: {
+    fontSize: 12.5,
+    fontVariant: ['tabular-nums'],
+  },
+  metricsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 4,
+  },
+  metric: {
+    flex: 1,
+    gap: 2,
+  },
+  metricLabel: {
+    fontSize: 11,
+  },
+  metricValue: {
     fontSize: 13,
-    color: '#475569',
-    marginTop: 2,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  emptyBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 20,
+    alignItems: 'center',
   },
   empty: {
-    color: '#64748b',
-    fontSize: 14,
+    fontSize: 13.5,
     textAlign: 'center',
-    marginTop: 4,
   },
 });
