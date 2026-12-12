@@ -3,7 +3,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl, Pressable } from 'react-native';
+import { View, Text, Image, StyleSheet, ScrollView, RefreshControl, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { SlotGrid } from '../src/components/SlotGrid.tsx';
@@ -61,9 +61,11 @@ export default function HomeScreen() {
       >
         <View style={styles.brandRow}>
           <View style={styles.brandLeft}>
-            <View style={[styles.brandMark, { backgroundColor: colors.accent }]}>
-              <Text style={[styles.brandMarkText, { color: colors.inkInverse }]}>P</Text>
-            </View>
+            <Image
+              source={require('../assets/icon.png')}
+              style={styles.brandMark}
+              accessibilityLabel="Logo Spot Telemetry"
+            />
             <View>
               <Text style={[styles.title, { color: colors.inkPrimary }]}>Spot Telemetry</Text>
               <Pressable

@@ -8,17 +8,23 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   scheme: 'spot-telemetry',
   userInterfaceStyle: 'automatic',
+  icon: './assets/icon.png',
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'vn.spot.telemetry',
   },
   android: {
     package: 'vn.spot.telemetry',
+    adaptiveIcon: {
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundColor: '#090d16',
+    },
     permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
   },
   web: {
     bundler: 'metro',
     output: 'static',
+    favicon: './assets/favicon.png',
   },
   plugins: ['expo-router', 'expo-status-bar'],
   experiments: {

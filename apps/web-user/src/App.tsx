@@ -65,9 +65,14 @@ export default function App() {
     <div className="app-shell">
       <header className="app-header">
         <div className="brand-group">
-          <div className="brand-mark" aria-hidden="true">
-            P
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="Spot Telemetry"
+            width={44}
+            height={44}
+            className="brand-mark"
+            style={{ background: 'transparent' }}
+          />
           <div>
             <h1 className="brand-title">Spot Telemetry</h1>
             <p className="brand-subtitle">Bãi đỗ xe thông minh 10 ô · Tra cứu chỗ trống & xe đang gửi</p>

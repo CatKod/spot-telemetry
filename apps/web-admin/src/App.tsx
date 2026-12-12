@@ -122,9 +122,14 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-brand">
-          <div className="brand-mark" aria-hidden="true">
-            ST
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="Spot Telemetry Admin"
+            width={44}
+            height={44}
+            className="brand-mark"
+            style={{ background: 'transparent' }}
+          />
           <div>
             <h1 className="app-title">Điều hành Spot Telemetry</h1>
             <p className="app-subtitle">
