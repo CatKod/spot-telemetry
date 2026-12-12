@@ -20,25 +20,26 @@ let cachedClient: SpotTelemetryClient | null = null;
 
 /**
  * Doc bien moi truong:
- * - Expo: chi expose `EXPO_PUBLIC_*` qua `process.env` (Metro inline them).
- * - Neu chay trong Node (test), doc `process.env` binh thuong.
- *
- * KHONG dung `import.meta.env` o day — Metro khong cung cap.
+ * - Expo / Metro chi inline `process.env.EXPO_PUBLIC_*` khi truy cap tinh
+ *   (dot-property); khong dung `process.env[name]` dong vi Babel se bo qua.
+ * - Fallback `SUPABASE_URL` / `SUPABASE_ANON_KEY` giu cho Node test.
  */
-function readEnv(...names: string[]): string | undefined {
-  for (const name of names) {
-    const value = typeof process !== 'undefined' ? process.env?.[name] : undefined;
-    if (value && value.trim() && !value.startsWith('your-')) return value.trim();
-  }
-  return undefined;
+function cleanEnv(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || trimmed.startsWith('your-')) return undefined;
+  return trimmed;
 }
 
 export function getClient(): SpotTelemetryClient {
   if (!cachedClient) {
-    cachedClient = createBrowserClient({
-      url: readEnv('EXPO_PUBLIC_SUPABASE_URL', 'SUPABASE_URL'),
-      key: readEnv('EXPO_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY'),
-    });
+    const url =
+      cleanEnv(process.env.EXPO_PUBLIC_SUPABASE_URL) ??
+      cleanEnv(typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
+    const key =
+      cleanEnv(process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY) ??
+      cleanEnv(typeof process !== 'undefined' ? process.env?.SUPABASE_ANON_KEY : undefined);
+
+    cachedClient = createBrowserClient({ url, key });
   }
   return cachedClient;
 }
