@@ -40,6 +40,8 @@ interface JsonRpcResponse {
 
 const PROTOCOL_VERSION = '2025-06-18';
 
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><defs><linearGradient id="st-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#0F766E"/><stop offset="100%" stop-color="#0B1220"/></linearGradient><linearGradient id="st-arc" x1="36" y1="12" x2="54" y2="30" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#5EEAD4"/><stop offset="100%" stop-color="#2DD4BF"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="15" fill="url(#st-bg)"/><rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="#2DD4BF" stroke-opacity="0.28" stroke-width="1.5"/><path d="M19 47V17H32.5C38.85 17 43.5 21.15 43.5 27C43.5 32.85 38.85 37 32.5 37H25.5V47H19ZM25.5 31.2H32C34.95 31.2 37 29.45 37 27C37 24.55 34.95 22.8 32 22.8H25.5V31.2Z" fill="#FFFFFF"/><path d="M44.5 14.5C47.8 16.3 50.2 19.3 51.2 23" stroke="url(#st-arc)" stroke-width="2.8" stroke-linecap="round"/><path d="M42.8 19.2C44.8 20.3 46.2 22.1 46.8 24.3" stroke="url(#st-arc)" stroke-width="2.6" stroke-linecap="round"/><circle cx="43" cy="44" r="3.5" fill="#2DD4BF"/></svg>`;
+
 /** Tu build MQTT client lai theo request — Worker isolate nen khong giu state. */
 async function publishCommand(
   env: Env,
@@ -164,10 +166,28 @@ export default {
     }
 
     const url = new URL(request.url);
+    const logoUrl = `${url.origin}/logo.svg`;
+
+    // Logo & favicon.
+    if (
+      request.method === 'GET' &&
+      (url.pathname === '/logo.svg' ||
+        url.pathname === '/favicon.svg' ||
+        url.pathname === '/favicon.ico')
+    ) {
+      return new Response(LOGO_SVG, {
+        status: 200,
+        headers: {
+          'content-type': 'image/svg+xml; charset=utf-8',
+          'cache-control': 'public, max-age=86400',
+          ...CORS_HEADERS,
+        },
+      });
+    }
 
     // Health check.
     if (url.pathname === '/health') {
-      return jsonResponse({ status: 'ok', tools: TOOLS.map((t) => t.name) });
+      return jsonResponse({ status: 'ok', logo: logoUrl, tools: TOOLS.map((t) => t.name) });
     }
 
     // Stateless session close (MCP Streamable HTTP spec).
@@ -212,7 +232,12 @@ export default {
           rpcResult(req.id, {
             protocolVersion: PROTOCOL_VERSION,
             capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: 'spot-telemetry-mcp', version: '0.1.0' },
+            serverInfo: {
+              name: 'spot-telemetry-mcp',
+              title: 'Spot Telemetry MCP',
+              version: '0.1.0',
+              icons: [{ src: logoUrl, mimeType: 'image/svg+xml' }],
+            },
           })
         );
       } else if (
