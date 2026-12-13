@@ -1,0 +1,328 @@
+{
+  "architecture": "SpotLPR-V3 (128x32x1 Grayscale -> 32x38 CTC, 8-layer VGG-Conv2D+MaxPool2D+Softmax)",
+  "charset": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZĐ",
+  "train_count": 5314,
+  "val_count": 1329,
+  "epochs": 140,
+  "train_elapsed_sec": 493.1,
+  "fp32_best_val_plate_acc": 54.03,
+  "export": {
+    "tflite_bytes": 498560,
+    "tflite_kb": 486.9,
+    "pt_vs_keras_max_diff": 2e-06,
+    "top2_activations_kb": 72.0,
+    "est_tflm_arena_kb": 122.0,
+    "params": 470542
+  },
+  "benchmark": {
+    "val_count": 1329,
+    "val_exact_plate_acc": 54.03,
+    "val_char_acc": 81.57,
+    "real20_exact_plate_acc": 50.0,
+    "real20_exact_count": 10,
+    "real20_char_acc": 76.62,
+    "real20_flash_retry_count": 4,
+    "real20_details": [
+      {
+        "file": "29A2585.jpg",
+        "gt": "29A2585",
+        "pred": "29A25885",
+        "confidence": 0.9626,
+        "correct": false,
+        "flash_retry": false,
+        "is_two_line": true,
+        "roi": [
+          36,
+          68,
+          464,
+          400
+        ]
+      },
+      {
+        "file": "29A60225.jpg",
+        "gt": "29A60225",
+        "pred": "29A60225",
+        "confidence": 0.9931,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": false,
+        "roi": [
+          36,
+          148,
+          640,
+          336
+        ]
+      },
+      {
+        "file": "29C66073.jpg",
+        "gt": "29C66073",
+        "pred": "90607",
+        "confidence": 0.9584,
+        "correct": false,
+        "flash_retry": false,
+        "is_two_line": true,
+        "roi": [
+          0,
+          128,
+          528,
+          400
+        ]
+      },
+      {
+        "file": "30A32867.jpg",
+        "gt": "30A32867",
+        "pred": "30N32867",
+        "confidence": 0.9393,
+        "correct": false,
+        "flash_retry": false,
+        "is_two_line": true,
+        "roi": [
+          0,
+          8,
+          480,
+          400
+        ]
+      },
+      {
+        "file": "30A62539.jpg",
+        "gt": "30A62539",
+        "pred": "30A62539",
+        "confidence": 0.9956,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": true,
+        "roi": [
+          40,
+          96,
+          536,
+          388
+        ]
+      },
+      {
+        "file": "30E13028.jpg",
+        "gt": "30E13028",
+        "pred": "3802",
+        "confidence": 0.203,
+        "correct": false,
+        "flash_retry": true,
+        "is_two_line": false,
+        "roi": [
+          0,
+          124,
+          624,
+          336
+        ]
+      },
+      {
+        "file": "30E39814.jpg",
+        "gt": "30E39814",
+        "pred": "30E39814",
+        "confidence": 0.9961,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": true,
+        "roi": [
+          44,
+          8,
+          484,
+          264
+        ]
+      },
+      {
+        "file": "30F46564.jpg",
+        "gt": "30F46564",
+        "pred": "30F46564",
+        "confidence": 0.9961,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": true,
+        "roi": [
+          96,
+          68,
+          576,
+          368
+        ]
+      },
+      {
+        "file": "30F70179.jpg",
+        "gt": "30F70179",
+        "pred": "70704",
+        "confidence": 0.5155,
+        "correct": false,
+        "flash_retry": true,
+        "is_two_line": false,
+        "roi": [
+          0,
+          36,
+          608,
+          232
+        ]
+      },
+      {
+        "file": "30F80651.jpg",
+        "gt": "30F80651",
+        "pred": "0F80651",
+        "confidence": 0.9893,
+        "correct": false,
+        "flash_retry": false,
+        "is_two_line": false,
+        "roi": [
+          0,
+          140,
+          640,
+          328
+        ]
+      },
+      {
+        "file": "30F83605.jpg",
+        "gt": "30F83605",
+        "pred": "30F83605",
+        "confidence": 0.9517,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": false,
+        "roi": [
+          0,
+          172,
+          640,
+          336
+        ]
+      },
+      {
+        "file": "30F99844.jpg",
+        "gt": "30F99844",
+        "pred": "30F99844",
+        "confidence": 0.9956,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": true,
+        "roi": [
+          0,
+          72,
+          520,
+          400
+        ]
+      },
+      {
+        "file": "30G43755.jpg",
+        "gt": "30G43755",
+        "pred": "84",
+        "confidence": 0.3128,
+        "correct": false,
+        "flash_retry": true,
+        "is_two_line": false,
+        "roi": [
+          0,
+          148,
+          616,
+          296
+        ]
+      },
+      {
+        "file": "30G58236.jpg",
+        "gt": "30G58236",
+        "pred": "63K81",
+        "confidence": 0.5843,
+        "correct": false,
+        "flash_retry": true,
+        "is_two_line": false,
+        "roi": [
+          12,
+          8,
+          624,
+          288
+        ]
+      },
+      {
+        "file": "30M4253.jpg",
+        "gt": "30M4253",
+        "pred": "30M4253",
+        "confidence": 0.9137,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": false,
+        "roi": [
+          32,
+          108,
+          640,
+          340
+        ]
+      },
+      {
+        "file": "30V7921.jpg",
+        "gt": "30V7921",
+        "pred": "30V79214",
+        "confidence": 0.9053,
+        "correct": false,
+        "flash_retry": false,
+        "is_two_line": false,
+        "roi": [
+          0,
+          64,
+          640,
+          216
+        ]
+      },
+      {
+        "file": "31F5724.jpg",
+        "gt": "31F5724",
+        "pred": "31F5724",
+        "confidence": 0.9944,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": false,
+        "roi": [
+          0,
+          172,
+          640,
+          304
+        ]
+      },
+      {
+        "file": "51A00530.jpg",
+        "gt": "51A00530",
+        "pred": "51A00530",
+        "confidence": 0.9961,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": false,
+        "roi": [
+          0,
+          140,
+          636,
+          340
+        ]
+      },
+      {
+        "file": "89A21762.jpg",
+        "gt": "89A21762",
+        "pred": "69A0276",
+        "confidence": 0.9207,
+        "correct": false,
+        "flash_retry": false,
+        "is_two_line": true,
+        "roi": [
+          0,
+          80,
+          484,
+          376
+        ]
+      },
+      {
+        "file": "PC3268.jpg",
+        "gt": "PC3268",
+        "pred": "PC3268",
+        "confidence": 0.9948,
+        "correct": true,
+        "flash_retry": false,
+        "is_two_line": true,
+        "roi": [
+          128,
+          76,
+          560,
+          372
+        ]
+      }
+    ]
+  }
+}

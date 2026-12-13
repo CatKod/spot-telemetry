@@ -115,8 +115,17 @@ def adapt_image(im: Image.Image, name: str) -> tuple[Image.Image, str]:
     mapped = mapped + rng.normal(0.0, noise_sigma, size=mapped.shape).astype(np.float32)
     out_u8 = np.clip(mapped, 0.0, 255.0).astype(np.uint8)
 
-    # 7. Simulate OV2640 hardware JPEG compression (quality 20..42 in Pillow ~= ESP-CAM Q15..20)
-    jpeg_q = int(rng.integers(20, 43))
+    # 7. Simulate OV2640 hardware JPEG compression at physical plate scale:
+    #    Real ESP32-CAM plates are ~400-600px wide (8x8 JPEG block ~= 1.5% of plate width).
+    #    For tiny online crops (< 120px wide), applying Q=20 directly destroys glyphs
+    #    (8x8 block becomes 25% of plate width!). Scale JPEG quality with crop width
+    #    so relative artifact strength matches real OV2640 captures.
+    if w >= 120:
+        jpeg_q = int(rng.integers(24, 45))
+    elif w >= 65:
+        jpeg_q = int(rng.integers(45, 68))
+    else:
+        jpeg_q = int(rng.integers(68, 85))
     buf = io.BytesIO()
     Image.fromarray(out_u8, mode="L").save(buf, format="JPEG", quality=jpeg_q, optimize=False)
     buf.seek(0)
