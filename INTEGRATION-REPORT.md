@@ -1,7 +1,7 @@
 # BÁO CÁO TÍCH HỢP — `spot-telemetry`
 
 > **Phiên chạy:** đêm 2026-12-13 → rạng sáng 2026-12-14 (Autonomous Overnight Mode)
-> **Nhánh:** `main` · **Commit cuối:** `021786e`
+> **Nhánh:** `main` · **Commit cuối:** xem `git log -1`
 > **Kết luận:** 5/5 luồng trong `SPEC.md` khép kín. 4/4 firmware build sạch. Toàn bộ cổng kiểm tra tự động xanh. **ESP32-CAM đã được nạp qua Wi-Fi OTA lên board thật và chạy OCR thật** (`30F46564`, conf 0.9961).
 
 ---
@@ -16,7 +16,9 @@
 | `pnpm.cmd test:firmware` | 6 suite host (gcc) cho 4 firmware | **PASS** — 406 assertion (79+68+47+48+93+71), 0 fail |
 | `pnpm.cmd uart:mock` | 5 kịch bản NDJSON qua `--all-pairs` | **PASS** — 100% frame hợp lệ schema |
 | `pnpm.cmd build` | `web-user` + `web-admin` + `mobile` (Expo web export) | **PASS** — 3/3 build xong |
-| `pnpm.cmd cam:check` | Kiểm tra ESP32-CAM thật qua HTTP (mới) | **PASS** — 19/19 assertion trên board `192.168.1.9` |
+| `pnpm.cmd cam:check` | Kiểm tra ESP32-CAM thật qua HTTP | **PASS** — 19/19 assertion trên board `192.168.1.9` |
+
+> **Xác nhận lần cuối** (sau khi gỡ `HC-SR04` khỏi H7): chạy lại tuần tự `check` → `test:firmware` → `uart:mock` → `build` → `cam:check`, tất cả **exit code 0**. Board CAM vẫn online và đạt `ota_state:"valid"`, `boot_stage:7`.
 
 Chi tiết assertion firmware:
 
@@ -33,7 +35,7 @@ Chi tiết assertion firmware:
 
 | Firmware | Toolchain | Binary | Kích thước | Phân vùng | Trạng thái |
 |---|---|---|---|---|---|
-| `stm32h7` | CMake + ARM GCC | `stm32h7.elf` | 2,310,096 B (2.203 MB) | Flash nội 2 MB | **PASS** |
+| `stm32h7` | CMake + ARM GCC | `stm32h7.elf` | 2,306,044 B (2.199 MB) — `.text` 66,288 B | Flash nội 2 MB | **PASS** |
 | `esp32-s3-gateway` | ESP-IDF v5.5.3 | `esp32-s3-gateway.bin` | 839,904 B (0.801 MB) | 6 MB slot, còn 87% | **PASS** |
 | `esp32-cam` | ESP-IDF v5.5.3 | `esp32-cam.bin` | 1,578,000 B (**1.505 MB**) | `ota_0`/`ota_1` = 1.75 MB, còn 14% | **PASS** |
 | `esp32-p4-chatbot-2` | ESP-IDF v5.5.3 | `esp32_p4_chatbot_2.bin` | 540,800 B (0.516 MB) | 1.5 MB slot, còn 66% | **PASS** |
@@ -42,7 +44,7 @@ Ràng buộc phần cứng đã giữ nguyên:
 
 - **`ESP32-P4` rev 1.0:** `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y`, `CONFIG_ESP32P4_REV_MIN_100=y`, CPU 360 MHz, PSRAM HEX 200 MHz, patch `ND_HAVE_PIE` (`__riscv_xesppie`) còn nguyên trong `components/needle/include/nd_quant.h`.
 - **`ESP32-CAM`:** `.bin` **1.505 MB < 1.75 MB** → vừa một slot OTA.
-- **Không còn `HC-SR04` / Relay** trong bất kỳ mã nguồn firmware nào (chỉ còn 2 dòng *bình luận* giải thích lý do không có, ở `tools_schema.h` và `TECHNICAL-DEBT.md`).
+- **Không còn `HC-SR04` / Relay** trong bất kỳ mã nguồn firmware nào — kể cả phần CubeMX boilerplate của STM32H7 (`TIM2` input-capture trên `PA0/PA1` đã bị gỡ khỏi cả source lẫn `stm32h7.ioc`). Chỉ còn 2 dòng *bình luận* giải thích lý do không có, ở `tools_schema.h` và `TECHNICAL-DEBT.md`.
 
 ---
 
@@ -131,6 +133,8 @@ Endpoint đang phục vụ trên board: `/` `/capture` `/flash` `/config` `/heal
 | `tools/uart-mock/uart_mock.py` | Sửa lỗi `--all-pairs` / `--pair s3-cam` / `--pair s3-p4` xác thực 0 frame mà vẫn báo PASS. |
 | `esp32-p4-chatbot-2` | `port_link_s3.c/.h` + `p4_ctx_link.c/.h`: UART2 GPIO32/33, 115200 NDJSON, `ctx` vào + `tool_req`/`tool_res` ra; 71 assertion host. |
 | `esp32-s3-gateway` | Sửa `ctx.gate` gửi enum sai `"FULL"` → `OPEN`/`CLOSED`; thêm `gw_is_master_uid` mở cổng ngay khi quẹt `MASTER001`. |
+| `firmware/stm32h7` — gỡ `HC-SR04` tận gốc | Bản CubeMX còn sót `TIM2` input-capture trên `PA0` (`US_TRIG`) / `PA1` (`US_ECHO`) dù không dùng. Đã xoá khỏi: `main.h` (4 define), `gpio.c` (init + write), `tim.c` (`MX_TIM2_Init` + `HAL_TIM_IC_MspInit` + `MspDeInit`), `tim.h`, `main.c` (call), `stm32h7xx_it.c/.h` (`TIM2_IRQHandler` + extern `htim2`), và `stm32h7.ioc` (IP9, PinsNb 37→35, 2 pin PA0/PA1, NVIC line, `SH.S_TIM2_CH2`, 6 dòng `TIM2.*`, `functionlistsort`). Build lại `stm32h7.elf` sạch, `.text` **66,288 B**; 406 assertion host vẫn PASS. |
+| `.gitignore` | Bỏ qua artefact `.dll`/`.so` tạm do `edge_ai/scripts/test_plate_preprocess.py` sinh ra khi chạy host test (file bị process giữ khoá sau khi test xong). |
 
 ---
 
