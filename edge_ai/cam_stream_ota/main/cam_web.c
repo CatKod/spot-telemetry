@@ -17,6 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lwip/sockets.h"
 
 static const char *TAG = "cam_web";
 
@@ -51,6 +52,7 @@ static uint32_t s_frames_sent = 0;
 static uint32_t s_drop_count = 0;
 static float s_fps_actual = 0.0f;
 static bool s_has_psram = false;
+static volatile bool s_ota_in_progress = false;
 
 /* ---- Ring-buffer log de debug online (khong can UART) ------------------- */
 #define LOG_RING_SIZE 8192
@@ -237,6 +239,10 @@ static esp_err_t index_handler(httpd_req_t *req) {
 }
 
 static esp_err_t capture_handler(httpd_req_t *req) {
+    if (s_ota_in_progress) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OTA in progress");
+        return ESP_FAIL;
+    }
     camera_fb_t *fb = esp_camera_fb_get();
     if (!fb) {
         httpd_resp_send_500(req);
@@ -367,8 +373,15 @@ static esp_err_t ota_handler(httpd_req_t *req) {
         return ESP_FAIL;
     }
 
+    ESP_LOGI(TAG, "Bat dau OTA (%d bytes): tam dung stream & camera DMA...", req->content_len);
+    s_ota_in_progress = true;
+    vTaskDelay(pdMS_TO_TICKS(150));
+    esp_camera_deinit();
+
     const esp_partition_t *update_part = esp_ota_get_next_update_partition(NULL);
     if (!update_part) {
+        s_ota_in_progress = false;
+        cam_web_init_camera();
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "No OTA partition");
         return ESP_FAIL;
     }
@@ -377,6 +390,8 @@ static esp_err_t ota_handler(httpd_req_t *req) {
     esp_err_t err = esp_ota_begin(update_part, OTA_WITH_SEQUENTIAL_WRITES, &ota_handle);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_begin failed: %s", esp_err_to_name(err));
+        s_ota_in_progress = false;
+        cam_web_init_camera();
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OTA begin failed");
         return ESP_FAIL;
     }
@@ -384,12 +399,15 @@ static esp_err_t ota_handler(httpd_req_t *req) {
     char *buf = malloc(4096);
     if (!buf) {
         esp_ota_abort(ota_handle);
+        s_ota_in_progress = false;
+        cam_web_init_camera();
         httpd_resp_send_500(req);
         return ESP_FAIL;
     }
 
     int remaining = req->content_len;
     bool ok = true;
+    int chunks = 0;
     while (remaining > 0) {
         int to_read = remaining > 4096 ? 4096 : remaining;
         int n = httpd_req_recv(req, buf, to_read);
@@ -403,33 +421,46 @@ static esp_err_t ota_handler(httpd_req_t *req) {
             break;
         }
         remaining -= n;
+        if ((++chunks & 0x07) == 0) {
+            vTaskDelay(1); /* Nhuong RTOS idle/WDT trong luc ghi flash */
+        }
     }
     free(buf);
 
     if (!ok) {
         esp_ota_abort(ota_handle);
+        s_ota_in_progress = false;
+        cam_web_init_camera();
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OTA write failed");
         return ESP_FAIL;
     }
 
     if (esp_ota_end(ota_handle) != ESP_OK) {
+        s_ota_in_progress = false;
+        cam_web_init_camera();
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Invalid firmware image");
         return ESP_FAIL;
     }
 
     if (esp_ota_set_boot_partition(update_part) != ESP_OK) {
+        s_ota_in_progress = false;
+        cam_web_init_camera();
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Set boot partition failed");
         return ESP_FAIL;
     }
 
     ESP_LOGI(TAG, "OTA thanh cong (%d bytes) -> khoi dong lai...", req->content_len);
     httpd_resp_sendstr(req, "OK");
-    xTaskCreate(reboot_task, "ota_reboot", 2048, NULL, 5, NULL);
+    xTaskCreatePinnedToCore(reboot_task, "ota_reboot", 2048, NULL, 5, NULL, 0);
     return ESP_OK;
 }
 
 static esp_err_t stream_handler(httpd_req_t *req) {
     char part_buf[128];
+    int sockfd = httpd_req_to_sockfd(req);
+    int nodelay = 1;
+    setsockopt(sockfd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+
     httpd_resp_set_type(req, STREAM_CONTENT_TYPE);
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
 
@@ -437,7 +468,7 @@ static esp_err_t stream_handler(httpd_req_t *req) {
     int64_t win_start = esp_timer_get_time();
     uint32_t win_frames = 0;
 
-    while (res == ESP_OK) {
+    while (res == ESP_OK && !s_ota_in_progress) {
         int64_t t0 = esp_timer_get_time();
         camera_fb_t *fb = esp_camera_fb_get();
         if (!fb) {
@@ -483,6 +514,9 @@ bool cam_web_start_servers(void) {
     web_cfg.ctrl_port = 32768;
     web_cfg.stack_size = 8192;
     web_cfg.max_uri_handlers = 10;
+    web_cfg.core_id = 0; /* Ghim Web/OTA chung Core 0 voi Wi-Fi/lwIP */
+    web_cfg.recv_wait_timeout = 15;
+    web_cfg.send_wait_timeout = 15;
 
     if (httpd_start(&web_srv, &web_cfg) != ESP_OK) {
         ESP_LOGE(TAG, "Khong mo duoc Web server port 80");
@@ -509,6 +543,7 @@ bool cam_web_start_servers(void) {
     stream_cfg.server_port = 81;
     stream_cfg.ctrl_port = 32769;
     stream_cfg.stack_size = 6144;
+    stream_cfg.core_id = 1; /* Ghim MJPEG Stream len Core 1 cung Camera DMA */
     stream_cfg.send_wait_timeout = 3;
     stream_cfg.recv_wait_timeout = 3;
 
