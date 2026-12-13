@@ -6,7 +6,7 @@ Tài liệu này mô tả sơ đồ đấu nối, phân chân cho **4 MCU** (`ST
 >
 > 1. **Chung Mass (Common GND):** Bắt buộc nối chung `GND` giữa cả 4 MCU, tất cả cảm biến, màn hình và bộ nguồn 5V ngoài.
 > 2. **Tách nguồn Servo & ESP32-CAM:** Dùng nguồn **5V ngoài (tối thiểu 5V–3A)** cấp cho Servo thanh chắn (gắn thêm tụ `470–1000 µF` sát chân nguồn Servo) và chân `5V` của `ESP32-CAM`. Không lấy nguồn Servo từ chân 3.3V/5V trên board MCU để tránh sụt áp gây reset.
-> 3. **Mức logic 3.3V:** Toàn bộ giao tiếp UART giữa 4 MCU và module RFID RC522 đều dùng **3.3V**. Riêng cảm biến siêu âm `HC-SR04` (5V) cần qua **cầu phân áp (`1kΩ` + `2kΩ`)** ở chân `ECHO` trước khi đưa vào `STM32H7` (hoặc dùng bản `HC-SR04P` / `RCWL-1601` chạy 3.3V).
+> 3. **Mức logic 3.3V:** Toàn bộ giao tiếp UART giữa 4 MCU và module RFID RC522 đều dùng **3.3V**.
 
 ---
 
@@ -16,11 +16,9 @@ Tài liệu này mô tả sơ đồ đấu nối, phân chân cho **4 MCU** (`ST
 flowchart LR
     PWR5V["Nguồn ngoài 5V (3A+)"] -->|5V + GND + Tụ 1000uF| SERVO["Servo Thanh chắn"]
     PWR5V -->|5V + GND| CAM["ESP32-CAM AI-Thinker"]
-    PWR5V -->|5V + GND| US["Siêu âm HC-SR04"]
 
     IR1["Bộ dò line 1 (5 IR: Ô 1-5)"] -->|5x Digital 3.3V| H7["STM32H723ZGT6"]
     IR2["Bộ dò line 2 (5 IR: Ô 6-10)"] -->|5x Digital 3.3V| H7
-    US -->|TRIG + ECHO phân áp| H7
     RFID["RFID RC522 (3.3V SPI)"] <-->|SPI1| H7
     H7 -->|PWM 50Hz TIM3| SERVO
     H7 -->|SPI2| TFT["Màn 3.5 inch TFT ST7796U"]
@@ -42,7 +40,6 @@ flowchart LR
 
 | Thiết bị / Ngoại vi | Vị trí trên Header Board | Ngoại vi STM32H7 | Chân (CubeMX) | Ghi chú |
 | :--- | :--- | :--- | :--- | :--- |
-| **Siêu âm (HC-SR04)** | Cạnh trên, cột `E` (sát `5V` & `GND`) | GPIO Out / `TIM2_CH2` IC | `PA0` (`US_TRIG`), `PA1` (`US_ECHO`) | `ECHO` qua cầu phân áp 5V → 3.3V. |
 | **RFID RC522 (3.3V)** | Cạnh trên, cụm `I–L` (4 cột liền) | `SPI1` (3 MHz) + 2 GPIO | `PA4`(`RFID_CS`), `PA5`(SCK), `PA6`(MISO), `PA7`(MOSI), `PB0`(`RFID_RST`) | Cắm 1 bó 5 dây liền nhau. Cấp **3.3V**. |
 | **Màn 3.5" TFT — SPI (`ST7796U`)** | Cạnh trên, cụm `W–Z` (4 cột liền) | `SPI2` (24 MHz) + 4 GPIO | `PB13`(SCK), `PB15`(`SDI`/MOSI), `PB14`(`SDO`/MISO), `PB12`(`LCD_CS`), `PD8`(`LCD_RS`), `PD9`(`LCD_RST`), `PD10`(`LED`) | Đồng bộ tên chân & tốc độ Very High theo `Sơ đồ chân STM32.txt`. |
 | **Màn 3.5" TFT — Cảm ứng CTP & SD** | Cạnh trên, cụm `T–V` (nằm sát ngay bên trái `SPI2`) | `I2C2` (400 kHz) + EXTI + 2 GPIO | `PB10`(`CTP_SCL`), `PB11`(`CTP_SDA`), `PE14`(`CTP_RST`), `PE15`(`CTP_INT` - EXTI15 Falling Pull-Up), `PE12`(`SD_CS`) | Toàn bộ 12 chân màn 3.5" nằm gọn trong 1 dải liên tiếp `T–Z`. |
@@ -141,7 +138,6 @@ Header 2×13 của board đưa ra các chân `GPIO1–5`, `GPIO20`, `GPIO32`, `G
 
 - [ ] Đo thông mạch: không chạm chập giữa `5V`, `3.3V` và `GND`.
 - [ ] Tất cả các cặp **UART đều nối chéo** (`TX` ↔ `RX`) và có chung `GND`.
-- [ ] Chân `ECHO` của siêu âm HC-SR04 đã qua **cầu phân áp** xuống ~3.3V trước khi vào `STM32H7` (`PA1`).
 - [ ] Module RFID RC522 được cấp **3.3V** (không cắm nhầm 5V).
 - [ ] Servo thanh chắn dùng **nguồn 5V ngoài** (có tụ lọc) và không rút nguồn từ MCU.
 - [ ] Cáp FFC 15P của màn 2.8" MIPI là loại **cùng chiều**, cắm đúng mặt tiếp xúc vào `JC-ESP32P4-M3-DEV`.

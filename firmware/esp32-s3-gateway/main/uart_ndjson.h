@@ -30,7 +30,6 @@ extern "C" {
 typedef enum {
     NDJSON_UNKNOWN = 0,
     NDJSON_SLOTS,       /**< H7 -> S3 */
-    NDJSON_GATE_TRIGGER,/**< H7 -> S3 */
     NDJSON_RFID,        /**< H7 -> S3 */
     NDJSON_HEARTBEAT,   /**< H7 -> S3 */
     NDJSON_CMD,         /**< S3 -> H7 */
@@ -50,11 +49,6 @@ typedef struct {
     /* slots */
     char mask[12];        /**< 10 ky tu + null */
     int free_count;
-
-    /* gate_trigger */
-    bool present;
-    bool has_distance;
-    int distance_cm;
 
     /* rfid */
     char uid[20];         /**< hex, rong neu khong doc duoc */
@@ -106,12 +100,6 @@ bool ndjson_parse_line(const char *line, ndjson_frame_t *out);
  * @return so byte da ghi (khong ke null terminator), 0 neu loi.
  */
 size_t ndjson_build_slots(char *out, size_t out_len, const char *mask, int free_count);
-
-/**
- * Serialize frame `gate_trigger`.
- */
-size_t ndjson_build_gate_trigger(char *out, size_t out_len, bool present, bool has_distance,
-                                 int distance_cm);
 
 /**
  * Serialize frame `rfid`.

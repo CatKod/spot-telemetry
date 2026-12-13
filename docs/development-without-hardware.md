@@ -101,7 +101,7 @@ pnpm bridge
 
 | Phần cứng thật | Thành phần thay thế khi không có board | Phạm vi mô phỏng |
 | :--- | :--- | :--- |
-| `STM32H7` (10 cảm biến IR, siêu âm `HC-SR04`, `RFID RC522`, Servo, `3.5" TFT`) | `tools/mqtt-simulator` (tầng MQTT) và `tools/uart-mock` (tầng UART) | Giả lập trạng thái 10 ô (`slots/state`, frame `slots`), sự kiện quẹt thẻ RFID/xe vào ra (`gate/event`, frame `rfid`/`gate_trigger`), heartbeat node `stm32h7`, nhận lệnh điều khiển cổng (`gate/command`, frame `cmd`). |
+| `STM32H7` (10 cảm biến IR, `RFID RC522`, Servo, `3.5" TFT`) | `tools/mqtt-simulator` (tầng MQTT) và `tools/uart-mock` (tầng UART) | Giả lập trạng thái 10 ô (`slots/state`, frame `slots`), sự kiện quẹt thẻ RFID/xe vào ra (`gate/event`, frame `rfid`), heartbeat node `stm32h7`, nhận lệnh điều khiển cổng (`gate/command`, frame `cmd`). |
 | `ESP32-CAM` (chụp ảnh & OCR biển số) | Stub OCR trong `tools/mqtt-simulator` và `tools/uart-mock` | Sinh chuỗi biển số mẫu (`PLATE_POOL`), `plate_confidence`, trường hợp `plate: null` hoặc `ocr_error` (timeout / độ tin cậy thấp) để test luồng fallback và fuzzy match. |
 | `ESP32-P4` (chatbot ngoại tuyến + màn hình `2.8" MIPI`) | Stub chatbot trong `tools/uart-mock` và trường `nodes["esp32-p4"]` trong `tools/mqtt-simulator` | Mô phỏng trao đổi NDJSON `ctx`, `tool_req` (`GET_SLOTS`, `CHECK_CARD`, `GET_SESSION`), `tool_res` và báo cáo trạng thái online/offline trong `devices/heartbeat`. |
 | `ESP32-S3` (MQTT Gateway trung tâm, 3 cổng UART) | `tools/mqtt-simulator` | Đóng vai trò MQTT client duy nhất publish `slots/state`, `gate/event`, `devices/heartbeat` và subscribe `gate/command` theo `contracts/mqtt-topics/`. |
@@ -142,9 +142,9 @@ pnpm uart:mock
 
 Môi trường mock/simulator chỉ xác minh được **giao thức logic, JSON Schema, quy tắc nghiệp vụ DB và luồng tích hợp phần mềm**. Các hạng mục sau **không thể** kiểm thử nếu thiếu mạch thật và bắt buộc phải kiểm tra lại khi nhận board theo [`docs/hardware-bringup-checklist.md`](./hardware-bringup-checklist.md):
 
-1. **Nguồn điện & độ ổn định phần cứng:** sụt áp gây `Brownout` trên `ESP32-CAM` khi bật đèn Flash, sụt áp khi Servo kéo tải, nhiễu nguồn khi chưa chung `GND`, và cầu phân áp `5V → 3.3V` trên chân `ECHO` của `HC-SR04`.
-2. **Độ chính xác cảm biến vật lý & chống nhiễu:** ngưỡng phản xạ ánh sáng môi trường của 10 mắt IR, thời gian debounce trên `STM32H7`, độ trễ/nhiễu phản xạ của siêu âm `HC-SR04`, và khoảng cách/tốc độ đọc thẻ `RFID RC522`.
-3. **Cơ khí & an toàn thanh chắn:** góc quay PWM `50Hz` của Servo (`OPEN`/`CLOSE`), thời gian giữ `hold_ms`, và phản ứng **chống kẹp** thực tế khi có xe dừng dưới thanh chắn.
+1. **Nguồn điện & độ ổn định phần cứng:** sụt áp gây `Brownout` trên `ESP32-CAM` khi bật đèn Flash, sụt áp khi Servo kéo tải, và nhiễu nguồn khi chưa chung `GND`.
+2. **Độ chính xác cảm biến vật lý & chống nhiễu:** ngưỡng phản xạ ánh sáng môi trường của 10 mắt IR, thời gian debounce trên `STM32H7`, và khoảng cách/tốc độ đọc thẻ `RFID RC522`.
+3. **Cơ khí & thanh chắn:** góc quay PWM `50Hz` của Servo (`OPEN`/`CLOSE`) và thời gian giữ `hold_ms` trước khi hạ thanh chắn.
 4. **Chất lượng ảnh & OCR tại biên trên `ESP32-CAM`:** góc đặt camera, điều kiện thiếu sáng/chói sáng, độ nét biển số và tỷ lệ nhận dạng thực tế so với ngưỡng `plate_confidence`.
 5. **Tài nguyên nhúng trên `ESP32-P4` (rev 1.0):** toolchain `ESP-IDF v5.5` đã build được (`firmware/esp32-p4-chatbot/`), nhưng chưa chạy trên board: tốc độ phản hồi thực tế của chatbot luật, và hiển thị trên màn hình `2.8" MIPI-DSI` (chưa khởi tạo driver). *Đã loại bỏ `cactus`: nó không có build cho ESP32 — xem `.work/research-p4-runtime.md`.*
 6. **Tầng vật lý UART & sóng Wi-Fi:** lỗi sai lệch baud rate `115200 bps`, nối nhầm `TX`/`RX`, nhiễu dây dẫn dài giữa 4 board, độ ổn định RSSI Wi-Fi và cơ chế tự kết nối lại MQTT trên `ESP32-S3`.

@@ -131,8 +131,6 @@ validate(
   'uart-protocol/h7-to-s3.schema.json',
   [
     { type: 'slots', mask: '1010011000', free: 6 },
-    { type: 'gate_trigger', present: true, distance_cm: 45 },
-    { type: 'gate_trigger', present: false },
     { type: 'rfid', uid: 'A1B2C3D4', dir: 'IN' },
     { type: 'heartbeat', uptime_sec: 3600, err: null },
   ],

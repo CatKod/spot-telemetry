@@ -20,11 +20,6 @@ Giao tiep giua 4 MCU su dung **NDJSON** (Newline-Delimited JSON, ket thuc bang `
 {"type":"slots","mask":"1010011000","free":6}
 ```
 
-**STM32H7 → ESP32-S3 (Sieu am phat hien xe tai cong):**
-```json
-{"type":"gate_trigger","present":true,"distance_cm":45}
-```
-
 **STM32H7 → ESP32-S3 (Quet the RFID):**
 ```json
 {"type":"rfid","uid":"A1B2C3D4","dir":"IN"}
@@ -41,11 +36,11 @@ Giao tiep giua 4 MCU su dung **NDJSON** (Newline-Delimited JSON, ket thuc bang `
 ```
 
 > `servo` gia tri: `OPEN` · `CLOSE` · `HOLD`.
-> `hold_ms` dung cho **chong kep**: giu barrier mo cho den khi sieu am het vat can + 1–2 giay.
+> `hold_ms` la thoi gian giu thanh chan mo truoc khi tu dong dong lai (mac dinh 5000 ms).
 
 ## 2. ESP32-S3 ↔ ESP32-CAM
 
-**ESP32-S3 → ESP32-CAM (Yeu cau chup & OCR khi sieu am bao co xe):**
+**ESP32-S3 → ESP32-CAM (Yeu cau chup & OCR khi nhan duoc quet the RFID):**
 ```json
 {"type":"capture","req_id":"req_001","flash":false}
 ```
@@ -84,9 +79,8 @@ Giao tiep giua 4 MCU su dung **NDJSON** (Newline-Delimited JSON, ket thuc bang `
 1. **Moi frame = 1 dong JSON** ket thuc bang `\n` (LF). Khong dung `\r\n`.
 2. **Khong co field `type` thi khong parse duoc** — `type` bat buoc o moi frame.
 3. **`uid` luon hex** (`A-F0-9`), so sanh **case-insensitive**. `MASTER001` (the Master) la truong hop dac biet, van giu dang hex string de tranh mau.
-4. **Mat dien cam bien sieu am** hoac mat `ECHO` → `gate_trigger` phai gui `present: false` de S3 dung lenh cho CAM.
-5. **Khong gui `capture` lien tuc** — chi mot `capture` cho mot `gate_trigger` co `present:true`.
-6. **P4 khong duoc goi Supabase truc tiep.** Moi du lieu P4 can deu di qua S3 (`tool_req` / `tool_res` hoac `ctx`).
+4. **Khong gui `capture` lien tuc** — chi mot `capture` cho moi luot quet the `rfid`.
+5. **P4 khong duoc goi Supabase truc tiep.** Moi du lieu P4 can deu di qua S3 (`tool_req` / `tool_res` hoac `ctx`).
 
 ## 5. Che do fallback
 

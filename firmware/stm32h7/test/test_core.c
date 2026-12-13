@@ -78,12 +78,6 @@ static void test_ndjson_parse(void) {
     CHECK(strcmp(f.mask, "1010011000") == 0, "slots.mask dung");
     CHECK(f.free_count == 6, "slots.free = 6");
 
-    CHECK(ndjson_parse_line("{\"type\":\"gate_trigger\",\"present\":true,\"distance_cm\":45}", &f),
-          "parse gate_trigger");
-    CHECK(f.type == NDJSON_GATE_TRIGGER, "type = gate_trigger");
-    CHECK(f.present == true, "present = true");
-    CHECK(f.has_distance && f.distance_cm == 45, "distance_cm = 45");
-
     CHECK(ndjson_parse_line("{\"type\":\"rfid\",\"uid\":\"A1B2C3D4\",\"dir\":\"IN\"}", &f),
           "parse rfid");
     CHECK(f.type == NDJSON_RFID, "type = rfid");
@@ -158,10 +152,6 @@ static void test_ndjson_build(void) {
     ndjson_frame_t f;
     CHECK(ndjson_parse_line(buf, &f), "build_slots parse lai duoc");
 
-    n = ndjson_build_gate_trigger(buf, sizeof(buf), true, true, 45);
-    CHECK(n > 0 && strstr(buf, "\"present\":true") != NULL, "build_gate_trigger present");
-    CHECK(strstr(buf, "\"distance_cm\":45") != NULL, "build_gate_trigger distance");
-
     n = ndjson_build_rfid(buf, sizeof(buf), "A1B2C3D4", "IN");
     CHECK(n > 0 && strstr(buf, "\"uid\":\"A1B2C3D4\"") != NULL, "build_rfid uid");
 
@@ -192,7 +182,6 @@ static void test_roundtrip_contract(void) {
     /* Kiem tra chuoi mau trong contracts/uart-protocol/README.md parse dung. */
     const char *samples[] = {
         "{\"type\":\"slots\",\"mask\":\"1010011000\",\"free\":6}",
-        "{\"type\":\"gate_trigger\",\"present\":true,\"distance_cm\":45}",
         "{\"type\":\"rfid\",\"uid\":\"A1B2C3D4\",\"dir\":\"IN\"}",
         "{\"type\":\"heartbeat\",\"uptime_sec\":3600,\"err\":null}",
         "{\"type\":\"cmd\",\"servo\":\"OPEN\",\"tft_msg\":\"WELCOME 51A-12345\","

@@ -111,7 +111,6 @@ export interface DeviceHeartbeatPayload {
 
 export type H7ToS3Message =
   | { type: 'slots'; mask: string; free: number }
-  | { type: 'gate_trigger'; present: boolean; distance_cm?: number }
   | { type: 'rfid'; uid: string; dir: GateDirection }
   | { type: 'heartbeat'; uptime_sec?: number; err?: string | null };
 

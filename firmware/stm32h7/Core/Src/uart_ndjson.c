@@ -261,14 +261,6 @@ bool ndjson_parse_line(const char *line, ndjson_frame_t *out) {
         }
         return true;
     }
-    if (strcmp(type, "gate_trigger") == 0) {
-        out->type = NDJSON_GATE_TRIGGER;
-        if (!json_get_bool(line, "present", &out->present)) {
-            return false;
-        }
-        out->has_distance = json_get_int(line, "distance_cm", &out->distance_cm);
-        return true;
-    }
     if (strcmp(type, "rfid") == 0) {
         out->type = NDJSON_RFID;
         if (!json_get_string(line, "uid", out->uid, sizeof(out->uid))) {
@@ -380,23 +372,6 @@ size_t ndjson_build_slots(char *out, size_t out_len, const char *mask, int free_
     }
     int n = snprintf(out, out_len, "{\"type\":\"slots\",\"mask\":\"%s\",\"free\":%d}", mask,
                      free_count);
-    return (n < 0 || (size_t)n >= out_len) ? 0 : (size_t)n;
-}
-
-size_t ndjson_build_gate_trigger(char *out, size_t out_len, bool present, bool has_distance,
-                                 int distance_cm) {
-    if (out == NULL) {
-        return 0;
-    }
-    int n;
-    if (has_distance) {
-        n = snprintf(out, out_len,
-                     "{\"type\":\"gate_trigger\",\"present\":%s,\"distance_cm\":%d}",
-                     present ? "true" : "false", distance_cm);
-    } else {
-        n = snprintf(out, out_len, "{\"type\":\"gate_trigger\",\"present\":%s}",
-                     present ? "true" : "false");
-    }
     return (n < 0 || (size_t)n >= out_len) ? 0 : (size_t)n;
 }
 

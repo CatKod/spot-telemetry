@@ -8,8 +8,8 @@
  *   CAM -> S3 : {"type":"ocr_result","req_id":"req_001","plate":"51A12345","conf":0.91}
  *   CAM -> S3 : {"type":"ocr_error","req_id":"req_001","error":"...","timeout":false}
  *
- * Quy tac (README muc 4.5): mot `capture` cho mot lan `gate_trigger` co
- * `present:true`, nen vong lap chi xu ly tuan tu tung yeu cau.
+ * Quy tac: mot `capture` cho mot luot quet the `rfid`, nen vong lap chi xu ly
+ * tuan tu tung yeu cau.
  *
  * Hien tai `cam_port_ocr_read` luon that bai (chua co engine), nen moi yeu cau
  * sinh `ocr_error` — S3 se roi vao fallback RFID dung nhu thiet ke.

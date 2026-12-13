@@ -5,7 +5,6 @@
  * Nhip:
  *   - 10 ms: servo tick, uart tx pump, nhan frame
  *   - 100 ms: quet 10 cam bien IR
- *   - 200 ms: do sieu am (neu bat dau duoc)
  *   - 500 ms: thu doc RFID
  *   - 1000 ms: ve lai man hinh neu co thay doi
  *   - 10 s: gui heartbeat
@@ -27,11 +26,9 @@
 #include "tft_st7796.h"
 #include "uart_link.h"
 #include "uart_ndjson.h"
-#include "ultrasonic.h"
 
 /* ---- Chu ky ------------------------------------------------------------- */
 #define TICK_SLOT_MS      100u
-#define TICK_US_MS        200u
 #define TICK_RFID_MS      500u
 #define TICK_REDRAW_MS    1000u
 #define TICK_HEARTBEAT_MS 10000u
@@ -42,12 +39,8 @@ static parking_state_t s_drawn;
 static bool s_drawn_init;
 
 static bool s_servo_open;
-static bool s_us_present;
-static bool s_us_has_distance;
-static int s_us_distance_cm;
 
 static uint32_t s_last_slot_ms;
-static uint32_t s_last_us_ms;
 static uint32_t s_last_rfid_ms;
 static uint32_t s_last_redraw_ms;
 static uint32_t s_last_hb_ms;
@@ -65,7 +58,7 @@ static char s_tx_line[UART_NDJSON_MAX_LINE];
  * Bo cuc 320x480:
  *   y  0.. 40  tieu de + so o trong
  *   y 44..524  10 o, luoi 2 cot x 5 hang, moi o 148x88
- *   y 528..     trang thai chan + RFID + sieu am
+ *   y 528..     trang thai chan + RFID
  */
 #define TILE_W 148
 #define TILE_H 88
@@ -110,15 +103,6 @@ static void draw_status(void) {
                   2);
     y += 24;
 
-    if (s_us_has_distance) {
-        char buf[32];
-        (void)snprintf(buf, sizeof(buf), "DIST: %d cm", s_us_distance_cm);
-        tft_draw_text(8, y, buf, TFT_WHITE, TFT_BLACK, 1);
-    } else {
-        tft_draw_text(8, y, "DIST: n/a", TFT_GREY, TFT_BLACK, 1);
-    }
-    y += 16;
-
     if (s_rfid_ready && s_rfid_uid[0] != '\0') {
         char buf[32];
         (void)snprintf(buf, sizeof(buf), "RFID: %s", s_rfid_uid);
@@ -155,14 +139,6 @@ static void send_slots(void) {
     }
 }
 
-static void send_gate_trigger(bool present) {
-    size_t n = ndjson_build_gate_trigger(s_tx_line, sizeof(s_tx_line), present,
-                                         s_us_has_distance, s_us_distance_cm);
-    if (n > 0) {
-        (void)uart_link_send(s_tx_line, n);
-    }
-}
-
 static void send_rfid(const char *uid, const char *dir) {
     size_t n = ndjson_build_rfid(s_tx_line, sizeof(s_tx_line), uid, dir);
     if (n > 0) {
@@ -172,14 +148,7 @@ static void send_rfid(const char *uid, const char *dir) {
 
 static void send_heartbeat(void) {
     uint32_t uptime = (HAL_GetTick() - s_boot_ms) / 1000u;
-    /*
-     * Truong `err` de trong khi binh thuong. Khi sieu am chet, bao ro de S3
-     * hien thi trong dashboard thay vi coi la binh thuong.
-     */
     const char *err = "";
-    if (us_timeout_count() > 20u) {
-        err = "ultrasonic_timeout";
-    }
 
     size_t n = ndjson_build_heartbeat(s_tx_line, sizeof(s_tx_line), (long)uptime, err);
     if (n > 0) {
@@ -225,9 +194,6 @@ void app_init(void) {
     parking_init(&s_state);
     s_drawn_init = false;
     s_servo_open = false;
-    s_us_present = false;
-    s_us_has_distance = false;
-    s_us_distance_cm = 0;
     s_rfid_ready = false;
     s_rfid_uid[0] = '\0';
 
@@ -275,30 +241,6 @@ void app_run(void) {
             slot_io_read(&s_state);
             if (!parking_equal(&prev, &s_state)) {
                 send_slots();
-            }
-        }
-
-        /* --- 200 ms: sieu am --- */
-        if ((now - s_last_us_ms) >= TICK_US_MS) {
-            s_last_us_ms = now;
-
-            us_result_t us;
-            if (us_poll(&us)) {
-                bool was_present = s_us_present;
-                s_us_present = us.present;
-                s_us_has_distance = us.has_distance;
-                s_us_distance_cm = us.distance_cm;
-
-                /*
-                 * Chi gui khi co chuyen trang thai; gui moi 200 ms se lam
-                 * nghen duong UART khong can thiet.
-                 */
-                if (s_us_present != was_present) {
-                    send_gate_trigger(s_us_present);
-                    draw_status();
-                }
-            } else {
-                (void)us_start();
             }
         }
 

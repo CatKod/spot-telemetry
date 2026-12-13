@@ -160,14 +160,13 @@ def build_scenarios() -> dict[str, Scenario]:
     return {
         "normal": Scenario(
             name="normal",
-            description="Xe vao binh thuong: sieu am -> CAM chup -> RFID -> S3 mo servo.",
+            description="Xe vao binh thuong: RFID -> S3 yeu cau CAM chup -> OCR -> S3 mo servo.",
             steps=[
                 ("h7", "s3", {"type": "heartbeat", "uptime_sec": 3600, "err": None}),
                 ("h7", "s3", {"type": "slots", "mask": mask_of([]), "free": 10}),
-                ("h7", "s3", {"type": "gate_trigger", "present": True, "distance_cm": 45}),
+                ("h7", "s3", {"type": "rfid", "uid": "A1B2C3D4", "dir": "IN"}),
                 ("s3", "cam", {"type": "capture", "req_id": "req_001", "flash": False}),
                 ("cam", "s3", {"type": "ocr_result", "req_id": "req_001", "plate": "51A12345", "conf": 0.91}),
-                ("h7", "s3", {"type": "rfid", "uid": "A1B2C3D4", "dir": "IN"}),
                 ("s3", "h7", {"type": "cmd", "servo": "OPEN", "tft_msg": "WELCOME 51A-12345",
                              "tft_color": "GREEN", "hold_ms": 5000, "cmd_id": "cmd_0001"}),
                 ("s3", "p4", {"type": "ctx", "free": 9, "occupied": [1], "gate": "OPEN",
@@ -183,10 +182,9 @@ def build_scenarios() -> dict[str, Scenario]:
             description="Bai da day 10/10: gate KHONG mo cho xe vao.",
             steps=[
                 ("h7", "s3", {"type": "slots", "mask": mask_of(list(range(1, 11))), "free": 0}),
-                ("h7", "s3", {"type": "gate_trigger", "present": True, "distance_cm": 40}),
+                ("h7", "s3", {"type": "rfid", "uid": "B2C3D4E5", "dir": "IN"}),
                 ("s3", "cam", {"type": "capture", "req_id": "req_002", "flash": False}),
                 ("cam", "s3", {"type": "ocr_result", "req_id": "req_002", "plate": "51B98765", "conf": 0.88}),
-                ("h7", "s3", {"type": "rfid", "uid": "B2C3D4E5", "dir": "IN"}),
                 # S3 KHONG gui `servo: OPEN` — barrier dong.
                 ("s3", "h7", {"type": "cmd", "servo": "CLOSE", "tft_msg": "BAI DA DAY",
                              "tft_color": "RED", "cmd_id": "cmd_0002"}),
@@ -196,10 +194,9 @@ def build_scenarios() -> dict[str, Scenario]:
             name="mismatch",
             description="Bien so OCR lech > 1 ky tu: gate KHONG tu dong mo, can admin.",
             steps=[
-                ("h7", "s3", {"type": "gate_trigger", "present": True, "distance_cm": 50}),
+                ("h7", "s3", {"type": "rfid", "uid": "A1B2C3D4", "dir": "IN"}),
                 ("s3", "cam", {"type": "capture", "req_id": "req_003", "flash": False}),
                 ("cam", "s3", {"type": "ocr_result", "req_id": "req_003", "plate": "99Z99999", "conf": 0.72}),
-                ("h7", "s3", {"type": "rfid", "uid": "A1B2C3D4", "dir": "IN"}),
                 ("s3", "h7", {"type": "cmd", "servo": "HOLD", "tft_msg": "LECH BIEN SO - CAN ADMIN",
                              "tft_color": "YELLOW", "cmd_id": "cmd_0003"}),
             ],
@@ -208,23 +205,24 @@ def build_scenarios() -> dict[str, Scenario]:
             name="camera_timeout",
             description="CAM khong tra loi: fallback ve RFID, plate_verified=false.",
             steps=[
-                ("h7", "s3", {"type": "gate_trigger", "present": True, "distance_cm": 44}),
+                ("h7", "s3", {"type": "rfid", "uid": "A1B2C3D4", "dir": "IN"}),
                 ("s3", "cam", {"type": "capture", "req_id": "req_004", "flash": False}),
                 ("cam", "s3", {"type": "ocr_error", "req_id": "req_004",
                               "error": "ocr_timeout", "timeout": True}),
-                ("h7", "s3", {"type": "rfid", "uid": "A1B2C3D4", "dir": "IN"}),
                 ("s3", "h7", {"type": "cmd", "servo": "OPEN", "tft_msg": "RFID ONLY - UNVERIFIED",
                              "tft_color": "YELLOW", "hold_ms": 5000, "cmd_id": "cmd_0004"}),
             ],
         ),
-        "no_vehicle": Scenario(
-            name="no_vehicle",
-            description="Cam bien sieu am khong phat hien xe: S3 yeu cau CAM chup phu.",
+        "no_plate": Scenario(
+            name="no_plate",
+            description="Quet the RFID nhung CAM khong thay bien so: fallback ve RFID.",
             steps=[
-                ("h7", "s3", {"type": "gate_trigger", "present": False, "distance_cm": 300}),
+                ("h7", "s3", {"type": "rfid", "uid": "A1B2C3D4", "dir": "IN"}),
                 ("s3", "cam", {"type": "capture", "req_id": "req_005", "flash": False}),
                 ("cam", "s3", {"type": "ocr_error", "req_id": "req_005",
                               "error": "no_plate_detected", "timeout": False}),
+                ("s3", "h7", {"type": "cmd", "servo": "OPEN", "tft_msg": "RFID ONLY - UNVERIFIED",
+                             "tft_color": "YELLOW", "hold_ms": 5000, "cmd_id": "cmd_0005"}),
             ],
         ),
     }

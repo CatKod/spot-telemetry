@@ -4,7 +4,7 @@
 - **Toolchain / Framework:** **ESP-IDF v5.5.3**, target `esp32` (ESP32 classic).
 - **Contract tham chiếu:** `../../contracts/uart-protocol/README.md` (mục `ESP32-S3 ↔ ESP32-CAM`).
 - **Nhiệm vụ chính:**
-  1. Chờ lệnh `capture` qua UART1 / ESP-NOW (chỉ khi siêu âm báo có xe).
+  1. Chờ lệnh `capture` qua UART1 / ESP-NOW (khi có lượt quẹt thẻ RFID tại cổng).
   2. Chụp ảnh biển số, chạy nhận diện ký tự biển số (Edge AI / OCR).
   3. Trả về `ocr_result` (chuỗi biển số + độ tin cậy) cho `ESP32-S3`.
 

@@ -10,7 +10,6 @@ Tài liệu này hệ thống hóa toàn bộ kiến trúc phần cứng, truy�
 flowchart LR
     subgraph Edge["Tầng Phần Cứng / Edge (Mô hình 10 ô + 1 cổng)"]
         IR["2x Line Sensor (5 IR/bộ)<br/>10 ô đỗ xe"]
-        US["Cảm biến siêu âm<br/>(Phát hiện xe trước cổng)"]
         RFID["Module RFID<br/>(Quẹt thẻ)"]
         SERVO["Servo<br/>(Thanh chắn Barrier)"]
         TFT["Màn hình 3.5 inch TFT<br/>(Hiển thị cổng và bãi)"]
@@ -69,15 +68,14 @@ flowchart LR
 | Thành phần                                     | Số lượng         | Vai trò trong mô hình                                                                                                            |
 | :--------------------------------------------- | :--------------- | :------------------------------------------------------------------------------------------------------------------------------- |
 | **Cảm biến dò line (5 mắt hồng ngoại/module)** | 2 bộ (10 mắt IR) | Xác định trạng thái **có xe / trống** cho 10 ô đỗ xe trên sa bàn.                                                                |
-| **Cảm biến siêu âm**                           | 1                | Đặt trước thanh chắn để phát hiện xe đến. Chỉ kích hoạt `ESP32-CAM` chụp & quét biển số khi xác nhận có xe, tránh quét liên tục. |
-| **ESP32-CAM**                                  | 1                | Edge AI: chụp ảnh và nhận diện biển số xe (LPR/ANPR) khi có trigger.                                                             |
+| **ESP32-CAM**                                  | 1                | Edge AI: chụp ảnh và nhận diện biển số xe (LPR/ANPR) khi có lệnh `capture` từ `ESP32-S3` lúc quẹt thẻ RFID.                     |
 | **Module RFID**                                | 1                | Quẹt thẻ xác thực xe ra/vào tại cổng.                                                                                            |
 | **Servo**                                      | 1                | Đóng/mở thanh chắn (barrier) cho mô hình đồ án.                                                                                  |
 
 #### Gợi ý mở rộng thêm cho mô hình đồ án (tăng tính trực quan khi chấm điểm)
 
 * **Chế độ Bãi đầy (Full Parking):** Khi 10/10 ô đều có xe, màn hình 3.5" TFT báo `FULL` và Servo từ chối mở cho xe vào thêm (trừ khi Admin mở thủ công).
-* **Chống kẹp thanh chắn (Anti-crush):** Sau khi mở Servo cho xe đi qua, chờ cảm biến siêu âm hết vật cản + thêm 1–2 giây mới hạ thanh chắn.
+* **Tự động đóng theo thời gian giữ (`hold_ms`):** Sau khi mở Servo cho xe đi qua, giữ thanh chắn mở trong `hold_ms` (mặc định 5 giây) rồi tự động hạ xuống.
 
 ---
 
@@ -87,7 +85,7 @@ Hệ thống sử dụng **4 MCU**, giao tiếp nội bộ với nhau qua **UART
 
 | MCU | Kết nối | Vai trò chính |
 | :--- | :--- | :--- |
-| **STM32H7** *(không Wi-Fi)* | Đọc 10 IR, siêu âm, RFID; điều khiển Servo, màn hình **3.5" TFT**; UART ↔ `ESP32-S3` | **Bộ điều phối I/O thời gian thực:** Gom toàn bộ cảm biến, xử lý chống nhiễu (debounce), điều khiển đóng/mở thanh chắn, hiển thị trạng thái bãi xe ra màn 3.5" TFT. |
+| **STM32H7** *(không Wi-Fi)* | Đọc 10 IR, RFID; điều khiển Servo, màn hình **3.5" TFT**; UART ↔ `ESP32-S3` | **Bộ điều phối I/O thời gian thực:** Gom toàn bộ cảm biến, xử lý chống nhiễu (debounce), điều khiển đóng/mở thanh chắn, hiển thị trạng thái bãi xe ra màn 3.5" TFT. |
 | **ESP32-CAM** | Camera; UART → `ESP32-S3` (hoặc STM32H7) | **Edge AI Biển số:** Ngủ/chờ cho đến khi có trigger có xe đến -> chụp ảnh -> OCR biển số -> gửi chuỗi biển số qua UART cho `ESP32-S3`. |
 | **ESP32-S3** | Wi-Fi; UART ↔ `STM32H7`, `ESP32-CAM`, `ESP32-P4` | **MQTT Gateway Trung Tâm:** Gom dữ liệu từ các MCU qua UART, đóng gói JSON đẩy lên MQTT Server riêng; đồng thời nhận lệnh từ Server (mở cổng từ xa, đồng bộ cấu hình) truyền xuống STM32H7 và cấp dữ liệu thực tế cho ESP32-P4. |
 | **ESP32-P4 + Màn hình 2.7" MIPI** | Màn hình MIPI; UART ↔ `ESP32-S3` | **Embedded Chatbot (Offline):** Chạy mô hình ngôn ngữ siêu nhỏ tại chỗ, hiển thị giao diện hỏi đáp trên màn hình 2.7" MIPI. |
@@ -100,8 +98,8 @@ Với mô hình đồ án có cả **RFID** và **ESP32-CAM**, phương án tố
 
 ### 3.1. Luồng xe VÀO
 
-1. **Siêu âm** phát hiện có xe đến trước thanh chắn -> kích hoạt **ESP32-CAM** để chụp & nhận diện biển số (`plate_in`).
-2. Người dùng quẹt thẻ **RFID** (`rfid_uid`).
+1. Người dùng quẹt thẻ **RFID** (`rfid_uid`) tại cổng → `STM32H7` gửi frame `rfid` sang `ESP32-S3`.
+2. `ESP32-S3` gửi lệnh `capture` kích hoạt **ESP32-CAM** chụp & nhận diện biển số (`plate_in`).
 3. **Kiểm tra điều kiện:**
    * Bãi còn chỗ trống (< 10/10) và thẻ hợp lệ -> **STM32H7 mở Servo**.
    * Đẩy bản ghi lên server qua `ESP32-S3`: `(rfid_uid, plate_in, time_in, status=ACTIVE)`.
@@ -111,8 +109,7 @@ Với mô hình đồ án có cả **RFID** và **ESP32-CAM**, phương án tố
 
 ### 3.2. Luồng xe RA
 
-1. **Siêu âm** phát hiện xe đến cổng ra -> **ESP32-CAM** chụp & đọc biển số (`plate_out`).
-2. Người dùng quẹt thẻ **RFID** (`rfid_uid`).
+1. Người dùng quẹt thẻ **RFID** (`rfid_uid`) tại cổng ra → `ESP32-S3` kích hoạt **ESP32-CAM** chụp & đọc biển số (`plate_out`).
 3. **Đối chiếu với phiên đang gửi (**`ACTIVE`**):**
    * **Trường hợp khớp:** `plate_out` khớp `plate_in` (nên cho phép sai số nhẹ theo *fuzzy match / Levenshtein* khoảng 1 ký tự để chịu lỗi OCR như `8` vs `B`, `0` vs `O`) -> **Mở Servo tự động**, đóng phiên gửi xe, tính thời gian/phí đỗ.
    * **Fallback nếu không khớp / mờ (nghi ngờ tráo thẻ hoặc lỗi CAM):**
@@ -226,7 +223,7 @@ flowchart TB
    * **Nút điều khiển Servo từ xa:** `Mở thanh chắn` / `Đóng thanh chắn` (gửi lệnh xuống Backend Bridge → MQTT → `ESP32-S3` → `STM32H7` → Servo).
 3. **Giám sát sức khỏe thiết bị (Device Health & Telemetry):**
    * Bảng trạng thái kết nối (Online / Offline dựa trên MQTT `heartbeat` + Last Seen) của từng MCU: `ESP32-S3`, `STM32H7`, `ESP32-CAM`, `ESP32-P4`.
-   * Log lỗi phần cứng (ví dụ: mất tín hiệu UART, cảm biến siêu âm kẹt, timeout camera).
+   * Log lỗi phần cứng (ví dụ: mất tín hiệu UART, timeout camera, lỗi đọc RFID).
 4. **Quản lý Thẻ RFID & Thống kê lịch sử:**
    * CRUD danh sách thẻ RFID (cấp thẻ mới, gắn biển số mặc định, đánh dấu thẻ Master, khóa thẻ bị mất).
    * Bảng lịch sử toàn bộ phiên ra/vào (lọc theo ngày, biển số, trạng thái fallback) và biểu đồ lưu lượng xe theo khung giờ.
@@ -266,7 +263,7 @@ spot-telemetry/
 │   └── mcp-tools/                  # Schema đầu vào/ra cho các tool của MCP Server
 │
 ├── firmware/                       # Tầng Nhúng (Mỗi MCU 1 project độc lập hoàn toàn)
-│   ├── stm32h7/                    # AI-1: Đọc 10 IR, siêu âm, RFID, điều khiển Servo, màn 3.5" TFT
+│   ├── stm32h7/                    # AI-1: Đọc 10 IR, RFID, điều khiển Servo, màn 3.5" TFT
 │   ├── esp32-cam/                  # AI-2: Edge AI chụp & OCR biển số, gửi UART
 │   ├── esp32-s3-gateway/           # AI-3: MQTT Gateway (Wi-Fi + MQTT .env + UART router)
 │   └── esp32-p4-chatbot/           # AI-4: Embedded Chatbot (cactus + màn 2.7" MIPI + UART context)
@@ -301,4 +298,4 @@ spot-telemetry/
 | **Bước 1 (Tuần tự — Chốt nền)** | Hoàn thiện toàn bộ nội dung trong `contracts/` (SQL Supabase, MQTT topic schemas, UART frame spec).                                                                                                                                                                         | Kiến trúc sư / 1 phiên chính                     |
 | **Bước 2 (Song song — Core)**   | Chia thành các nhánh/agent độc lập: • Luồng 1: `firmware/stm32h7` • Luồng 2: `firmware/esp32-cam` • Luồng 3: `firmware/esp32-s3-gateway` • Luồng 4: `firmware/esp32-p4-chatbot` • Luồng 5: `services/mqtt-bridge` + `tools/mqtt-simulator` • Luồng 6: `services/mcp-worker` | 6 AI chạy song song                              |
 | **Bước 3 (Song song — Client)** | Sau khi `packages/` có types từ `contracts/`: • Luồng 7: `apps/web-user` • Luồng 8: `apps/web-admin` • Luồng 9: `apps/mobile`                                                                                                                                               | 3 AI chạy song song (test bằng `mqtt-simulator`) |
-| **Bước 4 (Tích hợp)**           | Ghép phần cứng thật với `mqtt-bridge`, chạy end-to-end test luồng Siêu âm → CAM → RFID → MQTT → Supabase → Web/App.                                                                                                                                                         | Tích hợp hệ thống                                |
+| **Bước 4 (Tích hợp)**           | Ghép phần cứng thật với `mqtt-bridge`, chạy end-to-end test luồng RFID → CAM → MQTT → Supabase → Web/App.                                                                                                                                                         | Tích hợp hệ thống                                |

@@ -87,7 +87,7 @@ theo thứ tự rẻ nhất:
 ### 3. Ảnh ở 45 cm có đọc được biển số không?
 
 Đây là câu hỏi **không thể trả lời bằng tài liệu**. Chụp thật ở đúng khoảng
-cách 45 cm mà cảm biến siêu âm sẽ báo có xe, rồi xem ảnh có phân biệt được
+cách ~45 cm (khoảng cách đặt biển số trước camera khi quẹt thẻ), rồi xem ảnh có phân biệt được
 ký tự không.
 
 Nếu không đọc được, thứ tự thử:

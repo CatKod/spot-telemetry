@@ -17,7 +17,7 @@ Tài liệu kiến trúc chi tiết (đầy đủ, tiếng Việt) nằm ở [`P
 ```mermaid
 flowchart LR
     subgraph Edge["Tầng Edge (4 MCU)"]
-        H7["STM32H7\n10x IR + Siêu âm + RFID\nServo + TFT 3.5\"]
+        H7["STM32H7\n10x IR + RFID\nServo + TFT 3.5\"]
         CAM["ESP32-CAM\nChụp & OCR biển số"]
         S3["ESP32-S3\nMQTT Gateway"]
         P4["ESP32-P4\nChatbot offline"]
@@ -45,7 +45,7 @@ flowchart LR
 
 | MCU | Ngoại vi chính | Nhiệm vụ |
 | :--- | :--- | :--- |
-| **STM32H7** (không Wi-Fi) | 10 GPIO IR, siêu âm (TIM2 IC), RFID (SPI1), TFT 3.5" (SPI2), Servo (TIM3 CH1), USART1 | Bộ điều phối I/O thời gian thực: đọc cảm biến, debounce, điều khiển barrier, hiển thị TFT |
+| **STM32H7** (không Wi-Fi) | 10 GPIO IR, RFID (SPI1), TFT 3.5" (SPI2), Servo (TIM3 CH1), USART1 | Bộ điều phối I/O thời gian thực: đọc cảm biến, debounce, điều khiển barrier, hiển thị TFT |
 | **ESP32-CAM** | Camera, UART | Edge AI: chụp & OCR biển số khi được trigger |
 | **ESP32-S3** | Wi-Fi, 3 cổng UART | MQTT Gateway trung tâm: gom dữ liệu, publish JSON, nhận lệnh từ server |
 | **ESP32-P4** (rev 1.0) | MIPI-DSI 2.7", UART | Embedded chatbot offline (model ~28–50MB), nhận context thực tế qua UART |
@@ -118,7 +118,7 @@ spot-telemetry/
 | `packages/shared-types` | ✅ Interface DB + wire types (MQTT payload, UART frame) |
 | `packages/parking-utils` | ✅ `normalizePlate`, `levenshteinDistance`, `isPlateFuzzyMatch`, `matchPlate`, `calculateFee` |
 | `packages/supabase-client` | ✅ Client factory (browser/server) + query helpers + realtime subscription |
-| `firmware/stm32h7` | ✅ `parking_core.c` + `uart_ndjson.c` + **`port/` HAL thật**: `slot_io`, `ultrasonic`, `rc522`, `servo`, `tft_st7796`, `uart_link`, `app` — build ra `.elf` 70 660 B text |
+| `firmware/stm32h7` | ✅ `parking_core.c` + `uart_ndjson.c` + **`port/` HAL thật**: `slot_io`, `rc522`, `servo`, `tft_st7796`, `uart_link`, `app` |
 | Pinout & nối dây | ✅ `docs/pinout-diagram.md` + `.ioc` khớp |
 | Verify tự động | ✅ `pnpm contracts:check` — validate schema + apply SQL 2 lần vào Postgres thật |
 | `firmware/esp32-s3-gateway` | ✅ `gateway_core.c` (quyết định cổng, fuzzy match biển số, framing servo) |
@@ -137,7 +137,7 @@ spot-telemetry/
 ### Chưa có gì (cần làm)
 
 - **Bước 4 — tích hợp phần cứng thật**: nối UART thật, flash ESP-IDF, chạy end-to-end
-  Siêu âm → CAM → RFID → MQTT → Supabase → Web/App.
+  RFID → CAM → MQTT → Supabase → Web/App.
   Checklist: [`docs/hardware-bringup-checklist.md`](./docs/hardware-bringup-checklist.md).
 - **Engine OCR thật** cho `esp32-cam`: hiện `cam_port_ocr_read()` trả `false` có chủ
   đích, mỗi `capture` sinh `ocr_error` và S3 rơi vào fallback RFID.
@@ -153,7 +153,7 @@ spot-telemetry/
 | Hướng | Payload ví dụ |
 | :--- | :--- |
 | H7 → S3 | `{"type":"slots","mask":"1010011000","free":6}` |
-| H7 → S3 | `{"type":"gate_trigger","present":true}` |
+| H7 → S3 | `{"type":"slots","mask":"1010011000","free":6}` |
 | H7 → S3 | `{"type":"rfid","uid":"A1B2C3D4","dir":"IN"}` |
 | S3 → H7 | `{"type":"cmd","servo":"OPEN","tft_msg":"WELCOME 51A-12345"}` |
 | S3 → CAM | `{"type":"capture","req_id":"req_001"}` |
@@ -183,19 +183,18 @@ Enum: `slot_status`, `session_status`, `gate_direction`, `device_node_id`.
 
 **RFID làm khóa chính, biển số làm lớp xác thực & đối chiếu.**
 
-- **Xe VÀO:** siêu âm phát hiện xe → trigger CAM chụp/OCR → quẹt RFID → nếu bãi còn chỗ và thẻ hợp lệ thì mở Servo, ghi session `ACTIVE`.
+- **Xe VÀO:** quẹt RFID → S3 kích hoạt CAM chụp/OCR → nếu bãi còn chỗ và thẻ hợp lệ thì mở Servo, ghi session `ACTIVE`.
   - *Fallback:* CAM mờ/timeout → vẫn cho qua bằng RFID, đánh dấu `plate_verified = false`, cảnh báo lên Web Admin để sửa tay.
-- **Xe RA:** siêu âm → CAM OCR `plate_out` → quẹt RFID → đối chiếu session `ACTIVE` với fuzzy match Levenshtein ≤ 1 (chịu lỗi OCR `8`/`B`, `0`/`O`).
+- **Xe RA:** quẹt RFID → S3 kích hoạt CAM OCR `plate_out` → đối chiếu session `ACTIVE` với fuzzy match Levenshtein ≤ 1 (chịu lỗi OCR `8`/`B`, `0`/`O`).
   - *Fallback:* không khớp → **không** tự động mở Servo, hiện cảnh báo trên TFT + Web Admin; Admin bấm "Xác nhận mở cống" (MQTT → S3 → H7 → Servo) hoặc quẹt thẻ Master tại mô hình.
 - **Chế độ FULL:** 10/10 ô có xe → TFT báo `FULL`, Servo từ chối mở cho xe vào (trừ khi Admin mở thủ công).
-- **Chống kẹp thanh chắn:** sau khi mở, chờ siêu âm hết vật cản + thêm 1–2s mới hạ thanh chắn.
+- **Tự động đóng thanh chắn:** sau khi mở, giữ Servo trong `hold_ms` (mặc định 5s) rồi tự động hạ thanh chắn.
 
 ## 7. Pinout phần cứng (tóm tắt)
 
 | STM32H7 (STM32H723ZGTx, LQFP144) | Chân |
 | :--- | :--- |
 | IR ô 1–10 (2 bộ dò line) | `PE0` … `PE9` (Input, No-Pull) |
-| Siêu âm HC-SR04 | `PA0` (TRIG, Output) · `PA1` (ECHO → TIM2_CH2 Input Capture) |
 | RFID RC522 (SPI1) | `PA5` SCK · `PA6` MISO · `PA7` MOSI · `PA4` CS · `PB0` RST |
 | Servo (TIM3_CH1, 50Hz) | `PC6` (AF2) |
 | TFT 3.5" (SPI2) | `PB13` SCK · `PB14` MISO · `PB15` MOSI · `PB12` CS · `PD8` DC · `PD9` RST · `PD10` BL |
@@ -207,7 +206,7 @@ Enum: `slot_status`, `session_status`, `gate_direction`, `device_node_id`.
 | UART1 ↔ ESP32-CAM | TX `GPIO17` · RX `GPIO18` |
 | UART2 ↔ ESP32-P4 | TX `GPIO8` · RX `GPIO9` |
 
-Lưu ý nguồn: Servo và ESP32-CAM dùng **nguồn 5V ngoài (2–3A)**; RC522 cấp **3.3V**; `ECHO` HC-SR04 cần cầu phân áp 5V → 3.3V. Chi tiết: [`docs/pinout-diagram.md`](./docs/pinout-diagram.md).
+Lưu ý nguồn: Servo và ESP32-CAM dùng **nguồn 5V ngoài (2–3A)**; RC522 cấp **3.3V**. Chi tiết: [`docs/pinout-diagram.md`](./docs/pinout-diagram.md).
 
 ## 8. Cài đặt & chạy
 
@@ -270,11 +269,11 @@ Theo `PROJECT_IDEA.md` §7.3, chia làm 4 giai đoạn:
 1. **Bước 1 (tuần tự — chốt nền):** ✅ **ĐÃ XONG** — `contracts/` đầy đủ: SQL idempotent + RLS + storage + realtime, JSON Schema UART/MQTT, TS types, 5 MCP tool có output schema, 2 lệnh verify tự động.
 2. **Bước 2 (song song — Core):** ✅ **ĐÃ XONG** — 6 luồng độc lập: `firmware/stm32h7`, `firmware/esp32-cam`, `firmware/esp32-s3-gateway`, `firmware/esp32-p4-chatbot`, `services/mqtt-bridge` + `tools/mqtt-simulator`, `services/mcp-worker`.
 3. **Bước 3 (song song — Client):** ✅ **ĐÃ XONG** — `apps/web-user`, `apps/web-admin` (kèm API route `/api/gate-command`), `apps/mobile`; cả 3 subscribe Supabase Realtime, polling là fallback.
-4. **Bước 4 (tích hợp):** ⬜ chưa làm — ghép phần cứng thật, chạy end-to-end: Siêu âm → CAM → RFID → MQTT → Supabase → Web/App.
+4. **Bước 4 (tích hợp):** ⬜ chưa làm — ghép phần cứng thật, chạy end-to-end: RFID → CAM → MQTT → Supabase → Web/App.
 
 **Ưu tiên đề xuất cho bước tiếp theo:**
 
-1. Gắn HAL thật cho từng board: GPIO/IR debounce, siêu âm TIM capture, RFID RC522 SPI, TFT ILI9488 SPI2.
+1. Gắn HAL thật cho từng board: GPIO/IR debounce, RFID RC522 SPI, TFT ST7796U SPI2.
 2. Flash firmware ESP-IDF lên S3 / CAM / P4 — hiện mới có core logic portable.
 3. Chạy end-to-end với phần cứng thật theo [`docs/hardware-bringup-checklist.md`](./docs/hardware-bringup-checklist.md).
 4. Deploy thật: Supabase project, MQTT broker, `wrangler deploy` cho MCP Worker, Cloudflare Pages cho web.

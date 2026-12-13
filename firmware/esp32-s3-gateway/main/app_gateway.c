@@ -5,9 +5,9 @@
  * Luong chinh:
  *
  *   H7 --slots--> S3  --> MQTT slots/state
- *   H7 --rfid---> S3  --> gateway_core --> cmd --> H7  (mo/dong barrier)
+ *   H7 --rfid---> S3  --> CAM capture --> OCR (hoac fallback RFID) --> gateway_core
+ *                                      --> cmd --> H7  (mo/dong barrier)
  *                                      --> MQTT gate/event
- *   H7 --trigger-> S3 --> CAM capture --> OCR --> quyet dinh nhu tren
  *   broker --gate/command--> S3 --> cmd --> H7
  *   P4 <--ctx--> S3   (chatbot hien thi trang thai bai)
  *
@@ -150,16 +150,21 @@ static void apply_decision(const gw_decision_t *d, const char *dir, const char *
  * nay la IN, nguoc lai la OUT. day la xap xi dung cho bai nho va tranh phai
  * dong bo them state.
  */
-static void handle_rfid(const char *uid) {
+static void handle_rfid_with_ocr(const char *uid, const char *plate, float conf) {
     gw_context_t ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.free_slots = s_ctx.free_count;
-    ctx.ocr_confidence = 0.0f;
+    if (plate != NULL && plate[0] != '\0') {
+        (void)snprintf(ctx.ocr_plate, sizeof(ctx.ocr_plate), "%s", plate);
+        ctx.ocr_confidence = conf;
+    } else {
+        ctx.ocr_confidence = 0.0f;
+    }
 
     /*
      * Chua noi Supabase nen khong the xac minh the. Chinh sach tam thoi:
-     * the la la (card_known = false) van duoc mo nhung ghi
-     * DENIED_MISMATCH de admin xu ly — KHONG tu mo cong cho the la.
+     * the la (card_known = false) khong tu mo cong — ghi DENIED_MISMATCH
+     * de admin xu ly.
      */
     ctx.card_known = false;
     ctx.card_is_master = false;
@@ -169,26 +174,7 @@ static void handle_rfid(const char *uid) {
 
     gw_decision_t decision;
     gw_decide(dir, &ctx, &decision);
-    apply_decision(&decision, dir == GW_DIR_IN ? "IN" : "OUT", uid, 0.0f);
-}
-
-/** Xu ly ket qua OCR: quyet dinh mo cong theo bien so doc duoc. */
-static void handle_ocr(const char *plate, float conf) {
-    gw_context_t ctx;
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.free_slots = s_ctx.free_count;
-    if (plate != NULL) {
-        (void)snprintf(ctx.ocr_plate, sizeof(ctx.ocr_plate), "%s", plate);
-    }
-    ctx.ocr_confidence = conf;
-    /* Bien so la duong duy nhat de vao, nen coi nhu the da xac minh. */
-    ctx.card_known = (plate != NULL && plate[0] != '\0');
-    ctx.card_is_active = true;
-
-    gw_direction_t dir = (s_ctx.free_count > 0) ? GW_DIR_IN : GW_DIR_OUT;
-    gw_decision_t decision;
-    gw_decide(dir, &ctx, &decision);
-    apply_decision(&decision, dir == GW_DIR_IN ? "IN" : "OUT", "", conf);
+    apply_decision(&decision, dir == GW_DIR_IN ? "IN" : "OUT", uid, ctx.ocr_confidence);
 }
 
 /* ---- Nhan frame tu H7 --------------------------------------------------- */
@@ -215,36 +201,26 @@ static void handle_h7_frame(const ndjson_frame_t *frame) {
             break;
         }
 
-        case NDJSON_GATE_TRIGGER: {
-            if (!frame->present) {
-                break; /* xe da qua, khong lam gi */
-            }
+        case NDJSON_RFID: {
             /*
-             * Xe den cong: yeu cau CAM chup. Huong tam thoi la IN (han che
-             * nhat la vao); ket qua OCR sau do moi quyet dinh that.
+             * Khong con cam bien sieu am: quet RFID se kich hoat CAM chup bien so.
+             * Neu CAM khong san sang, fallback ngay sang RFID.
              */
             char req_id[40];
             make_req_id(req_id, sizeof(req_id));
             if (port_link_cam_request_capture(req_id, true)) {
                 (void)snprintf(s_pending_req, sizeof(s_pending_req), "%s", req_id);
-                (void)snprintf(s_pending_dir, sizeof(s_pending_dir), "%s", "IN");
-                s_pending_uid[0] = '\0';
+                (void)snprintf(s_pending_dir, sizeof(s_pending_dir), "%s",
+                               (s_ctx.free_count > 0) ? "IN" : "OUT");
+                (void)snprintf(s_pending_uid, sizeof(s_pending_uid), "%s", frame->uid);
                 s_pending_since_ms = now_ms();
-                ESP_LOGI(TAG, "gui capture %s cho CAM", req_id);
+                ESP_LOGI(TAG, "RFID %s -> gui capture %s cho CAM", frame->uid, req_id);
             } else {
-                ESP_LOGW(TAG, "CAM khong san sang, bo qua capture");
+                ESP_LOGW(TAG, "CAM khong san sang, xu ly fallback RFID %s", frame->uid);
+                handle_rfid_with_ocr(frame->uid, NULL, 0.0f);
             }
             break;
         }
-
-        case NDJSON_RFID:
-            /*
-             * Neu dang cho OCR thi RFID la duong du phong: huy cho va dung
-             * RFID. Neu khong cho, xu ly ngay.
-             */
-            s_pending_req[0] = '\0';
-            handle_rfid(frame->uid);
-            break;
 
         case NDJSON_HEARTBEAT: {
             char ack[UART_NDJSON_MAX_LINE];
@@ -273,15 +249,12 @@ static void handle_cam_frame(const ndjson_frame_t *frame) {
     s_pending_req[0] = '\0';
 
     if (frame->type == NDJSON_OCR_RESULT) {
-        ESP_LOGI(TAG, "OCR: %s (conf %.2f)", frame->plate, (double)frame->conf);
-        handle_ocr(frame->plate, frame->conf);
+        ESP_LOGI(TAG, "OCR: %s (conf %.2f) cho RFID %s", frame->plate, (double)frame->conf,
+                 s_pending_uid);
+        handle_rfid_with_ocr(s_pending_uid, frame->plate, frame->conf);
     } else if (frame->type == NDJSON_OCR_ERROR) {
-        ESP_LOGW(TAG, "OCR loi: %s -> fallback RFID", frame->error);
-        /*
-         * Khong mo cong mu quang: doi the RFID. Neu nguoi dung quet the, S3 se
-         * xu ly binh thuong.
-         */
-        send_servo_cmd("CLOSE", "OCR FAIL", "RED", false, 0);
+        ESP_LOGW(TAG, "OCR loi: %s -> fallback RFID %s", frame->error, s_pending_uid);
+        handle_rfid_with_ocr(s_pending_uid, NULL, 0.0f);
     }
 }
 
@@ -341,9 +314,9 @@ void app_gateway_run(void) {
 
         /* 5. Het han cho OCR -> fallback RFID */
         if (s_pending_req[0] != '\0' && (now_ms() - s_pending_since_ms) > OCR_TIMEOUT_MS) {
-            ESP_LOGW(TAG, "CAM khong tra loi, cho the RFID");
+            ESP_LOGW(TAG, "CAM timeout, fallback RFID %s", s_pending_uid);
             s_pending_req[0] = '\0';
-            send_servo_cmd("HOLD", "QUET THE", "YELLOW", false, 0);
+            handle_rfid_with_ocr(s_pending_uid, NULL, 0.0f);
         }
 
         /* 6. Heartbeat */

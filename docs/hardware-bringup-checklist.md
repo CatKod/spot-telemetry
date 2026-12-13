@@ -16,14 +16,13 @@ Tài liệu này dùng cho kỹ sư phần cứng khi nhận board thật của 
 
 ## 1. Node `STM32H7` (`firmware/stm32h7`)
 
-Vai trò: trung tâm I/O thời gian thực (10 kênh IR, siêu âm `HC-SR04`, `RFID RC522`, Servo thanh chắn, màn hình `3.5" TFT`), giao tiếp `ESP32-S3` qua `USART1` (`PA9`/`PA10`). Không kết nối Wi-Fi/MQTT trực tiếp.
+Vai trò: trung tâm I/O thời gian thực (10 kênh IR, `RFID RC522`, Servo thanh chắn, màn hình `3.5" TFT`), giao tiếp `ESP32-S3` qua `USART1` (`PA9`/`PA10`). Không kết nối Wi-Fi/MQTT trực tiếp.
 
 ### 1.1. Nguồn cấp & kiểm tra điện áp
 
 - [ ] Đo thông mạch bằng đồng hồ VOM giữa `5V`, `3.3V` và `GND` trên mạch `STM32H7` và các ngoại vi: không ngắn mạch (điện trở không về `0 Ω`).
 - [ ] Đo điện áp cấp cho `RFID RC522`: đúng `3.3V ± 5%` (tuyệt đối không cấp `5V`).
-- [ ] Đo điện áp nguồn ngoài cấp cho Servo thanh chắn và `HC-SR04`: đúng `5V ± 5%` (nguồn ngoài 2A–3A), đã nối chung `GND` với `STM32H7`.
-- [ ] Đo đầu ra cầu phân áp tại chân `ECHO` của `HC-SR04` trước khi nối vào `STM32H7`: không vượt quá `3.3V` khi cảm biến xuất xung mức cao.
+- [ ] Đo điện áp nguồn ngoài cấp cho Servo thanh chắn: đúng `5V ± 5%` (nguồn ngoài 2A–3A), đã nối chung `GND` với `STM32H7`.
 
 ### 1.2. Build & Flash firmware
 
@@ -57,13 +56,12 @@ Vai trò: trung tâm I/O thời gian thực (10 kênh IR, siêu âm `HC-SR04`, `
   {"type":"slots","mask":"1010011000","free":6}
   ```
   Xác nhận độ dài `mask` đúng 10 ký tự `[01]`, và `free` bằng đúng số ký tự `'0'` trong `mask`.
-- [ ] Đưa vật cản vào trước siêu âm `HC-SR04`, rồi rút ra: quan sát nhận `{"type":"gate_trigger","present":true,"distance_cm":...}` và `{"type":"gate_trigger","present":false}` khi hết vật cản (hoặc khi mất xung `ECHO`).
 - [ ] Quẹt thẻ mẫu (`A1B2C3D4`, `B2C3D4E5`, hoặc thẻ Master `DEADBEEF`): quan sát nhận `{"type":"rfid","uid":"...","dir":"IN"}` (hoặc `"OUT"`), `uid` là chuỗi hex 4–16 ký tự.
 - [ ] Gửi lệnh điều khiển từ PC xuống `STM32H7` qua serial theo `contracts/uart-protocol/s3-to-h7.schema.json`:
   ```json
   {"type":"cmd","servo":"OPEN","tft_msg":"WELCOME 51A-12345","tft_color":"GREEN","hold_ms":5000,"cmd_id":"cmd_0001"}
   ```
-  Kỳ vọng: Servo quay mở thanh chắn, giữ chống kẹp trong khi siêu âm còn vật cản, màn hình `3.5" TFT` hiển thị đúng thông điệp và màu `GREEN`.
+  Kỳ vọng: Servo quay mở thanh chắn trong `hold_ms` (mặc định 5000 ms) rồi tự đóng lại, màn hình `3.5" TFT` hiển thị đúng thông điệp và màu `GREEN`.
 
 ### 1.4. Kết nối MQTT
 
@@ -107,8 +105,8 @@ Vai trò: MQTT Gateway trung tâm duy nhất của tầng phần cứng; nối 3
 
 - [ ] Kiểm tra cấu hình console debug dùng USB Serial/JTAG (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` theo `docs/pinout-diagram.md`) để giải phóng cả 3 UART phần cứng.
 - [ ] Kiểm tra độc lập từng cổng UART ở `115200 bps`, `8N1`, kết thúc `\n` bằng USB-UART `3.3V` hoặc `tools/uart-mock`:
-  - Nhánh `STM32H7` ↔ `ESP32-S3`: nhận đúng `slots`, `gate_trigger`, `rfid`, `heartbeat` và gửi đúng `cmd`, `heartbeat_ack`.
-  - Nhánh `ESP32-S3` ↔ `ESP32-CAM`: phát đúng `capture` (chỉ 1 lần cho mỗi `gate_trigger` có `present: true`) và nhận đúng `ocr_result` / `ocr_error`.
+  - Nhánh `STM32H7` ↔ `ESP32-S3`: nhận đúng `slots`, `rfid`, `heartbeat` và gửi đúng `cmd`, `heartbeat_ack`.
+  - Nhánh `ESP32-S3` ↔ `ESP32-CAM`: phát đúng `capture` (1 lần cho mỗi lượt quẹt thẻ `rfid`) và nhận đúng `ocr_result` / `ocr_error`.
   - Nhánh `ESP32-S3` ↔ `ESP32-P4`: phát đúng `ctx` khi trạng thái ô đỗ thay đổi và trả đúng `tool_res` khi nhận `tool_req`.
 
 ### 2.4. Kết nối MQTT
@@ -179,7 +177,7 @@ riêng để kiểm tra bằng điện thoại. Chi tiết: `docs/esp32-cam-benc
 - [ ] Chụp 20 lần không flash, rồi 20 lần có flash, đọc lại `/health`:
   `brownout_count` phải bằng `0`. Khác `0` → cần nguồn 5V riêng hoặc tụ
   `470 µF` gần chân `5V` (xem mục 3.1).
-- [ ] Đặt biển số mẫu ở đúng **45 cm** (khoảng cách `HC-SR04` sẽ báo có xe),
+- [ ] Đặt biển số mẫu ở đúng **~45 cm** (khoảng cách đặt xe trước cổng khi quẹt thẻ),
   chụp và xem ảnh có phân biệt được ký tự không. **Ghi kết quả vào bảng cuối
   tài liệu** — đây là câu hỏi không thể trả lời bằng tài liệu.
 - [ ] Nếu không đọc được: giảm `jpeg_quality` 12 → 8 trước, rồi mới đổi
@@ -328,7 +326,7 @@ Trước khi đấu dây trực tiếp 4 MCU với nhau, kiểm chứng từng M
 
 | Cặp UART | Tuyến vật lý | Schema áp dụng | Loại frame (`type`) cần kiểm chứng |
 | :--- | :--- | :--- | :--- |
-| `h7-s3` | `STM32H7` ↔ `ESP32-S3` (`UART3` của S3 ↔ `USART1` của H7) | `contracts/uart-protocol/h7-to-s3.schema.json`, `contracts/uart-protocol/s3-to-h7.schema.json` | H7→S3: `slots`, `gate_trigger`, `rfid`, `heartbeat`; S3→H7: `cmd`, `heartbeat_ack` |
+| `h7-s3` | `STM32H7` ↔ `ESP32-S3` (`UART3` của S3 ↔ `USART1` của H7) | `contracts/uart-protocol/h7-to-s3.schema.json`, `contracts/uart-protocol/s3-to-h7.schema.json` | H7→S3: `slots`, `rfid`, `heartbeat`; S3→H7: `cmd`, `heartbeat_ack` |
 | `s3-cam` | `ESP32-S3` ↔ `ESP32-CAM` (`UART1`) | `contracts/uart-protocol/s3-cam.schema.json` | S3→CAM: `capture`; CAM→S3: `ocr_result`, `ocr_error` |
 | `s3-p4` | `ESP32-S3` ↔ `ESP32-P4` (`UART2`) | `contracts/uart-protocol/s3-p4.schema.json` | S3→P4: `ctx`, `tool_res`; P4→S3: `tool_req` |
 
@@ -342,13 +340,13 @@ Trước khi đấu dây trực tiếp 4 MCU với nhau, kiểm chứng từng M
   Kỳ vọng: script in `[OK] Kich ban chay xong, tat ca frame hop le schema.` (xem thêm `tools/uart-mock/README.md`).
 - [ ] Kiểm tra ký tự kết thúc dòng: bắt luồng byte thô từ UART thật và xác nhận mỗi frame kết thúc bằng `0x0A` (`\n`), **không** xuất hiện `0x0D 0x0A` (`\r\n`) và không có ký tự xuống dòng nằm giữa JSON.
 - [ ] Kiểm tra trường bắt buộc `type`: mọi frame từ cả 4 MCU đều có `"type"` hợp lệ và không chứa trường lạ (`additionalProperties: false`).
-- [ ] Kiểm tra quy tắc chống gọi lặp: khi giữ vật cản cố định trước siêu âm (`present: true`), `ESP32-S3` chỉ gửi **đúng 1 frame `capture`** cho 1 sự kiện xe đến (không spam `ESP32-CAM`).
+- [ ] Kiểm tra quy tắc chống gọi lặp: với mỗi lượt quẹt thẻ `rfid`, `ESP32-S3` chỉ gửi **đúng 1 frame `capture`** (không spam `ESP32-CAM`).
 - [ ] Kiểm tra 4 tình huống fallback theo `contracts/uart-protocol/README.md`:
   - [ ] **CAM timeout / `ocr_error`**: cổng vẫn mở bằng RFID, ghi nhận `plate_verified = false`, hiện cảnh báo trên Web Admin.
   - [ ] **Biển số lệch 1 ký tự (Levenshtein ≤ 1)**: hệ thống chấp nhận fuzzy match và tự động mở cổng.
   - [ ] **Biển số lệch nhiều ký tự**: cổng **không** tự động mở, hiển thị cảnh báo trên TFT + Web Admin, mở được khi Admin gửi `OVERRIDE_ALLOW` hoặc quẹt thẻ Master.
   - [ ] **Bãi đầy 10/10 (`mask: "1111111111"`, `free: 0`)**: từ chối mở cổng cho xe vào, ghi nhận `action_taken = DENIED_FULL`.
-  - [ ] **Chống kẹp thanh chắn**: khi giữ vật cản dưới siêu âm sau lệnh `OPEN`, `STM32H7` giữ barrier mở cho đến khi hết vật cản + 1–2 giây mới hạ.
+  - [ ] **Tự động đóng thanh chắn**: sau lệnh `OPEN`, `STM32H7` giữ barrier mở hết thời gian `hold_ms` rồi tự hạ xuống.
 
 ---
 

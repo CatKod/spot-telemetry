@@ -55,7 +55,6 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/parking_core.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/uart_ndjson.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/slot_io.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ultrasonic.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/rc522.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/servo.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/tft_st7796.c

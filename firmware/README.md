@@ -4,7 +4,7 @@ Bốn node viết firmware:
 
 | Thư mục | Node | Vai tro |
 | :--- | :--- | :--- |
-| `stm32h7/` | STM32H7 | Doc 10 bo dò line IR, cam bien sieu am HC-SR04, the RFID RC522; dieu khien servo barrier + TFT 3.5"; gui frame NDJSON cho ESP32-S3 qua USART1 (`PA9`/`PA10`). |
+| `stm32h7/` | STM32H7 | Doc 10 bo dò line IR, the RFID RC522; dieu khien servo barrier + TFT 3.5"; gui frame NDJSON cho ESP32-S3 qua USART1 (`PA9`/`PA10`). |
 | `esp32-s3-gateway/` | ESP32-S3 | MQTT Gateway trung tam. 3 UART (UART0↔H7, UART1↔CAM, UART2↔P4), MQTT client, quyet dinh mo/deny cong, phat `gate/event` + `slots/state` + `devices/heartbeat`. |
 | `esp32-cam/` | ESP32-CAM | Chup anh + OCR bien so, tra `ocr_result` / `ocr_error` cho S3. OCR engine hien la stub co y thuc (xem MODULE.md). |
 | `esp32-p4-chatbot/` | ESP32-P4 | Chatbot offline bang luat (khong LLM — `cactus` khong co build cho ESP32). Nhan `ctx` tu S3, goi tool qua `tool_req`/`tool_res`. |
@@ -77,8 +77,6 @@ theo checklist `docs/hardware-bringup-checklist.md`.
       - [ ] Dat xe vao o 1 -> `mask` phai co bit 0 = `'1'`.
       - [ ] Dat xe vao o 10 -> bit 9 = `'1'`.
       - [ ] `free` phai bang so bit `'0'`.
-- [ ] HC-SR04: do khoang cach `distance_cm` bang that (dung thuoc ke 30 cm,
-      60 cm, 100 cm) va so sanh gia tri bao cao.
 - [ ] RC522: quet the that -> `uid` phai la hex 4–16 ky tu, khop `rfid_cards`
       trong DB (`A1B2C3D4`, `B2C3D4E5`, `DEADBEEF`).
 - [ ] Servo barrier: lenh `servo: OPEN` / `CLOSE` phai mo/dong that; kiem tra
@@ -134,7 +132,7 @@ theo checklist `docs/hardware-bringup-checklist.md`.
 
 ## Viec con lai
 
-1. ~~Viet `port/` cho STM32H7~~ — **da xong**: `slot_io`, `ultrasonic`, `rc522`, `servo`, `tft_st7796`, `uart_link`, `app`.
+1. ~~Viet `port/` cho STM32H7~~ — **da xong**: `slot_io`, `rc522`, `servo`, `tft_st7796`, `uart_link`, `app`.
 2. ~~Build system STM32H7~~ — **da xong**: `CMakeLists.txt` + `CMakePresets.json`, build ra `.elf` 70 660 B text.
 3. **MQTT TLS + WiFi** tren S3.
 4. **OCR that tren ESP32-CAM** — chua co engine nao cho ESP32 classic; hien

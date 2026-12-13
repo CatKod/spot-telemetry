@@ -85,7 +85,7 @@ create table if not exists public.parking_sessions (
 comment on table public.parking_sessions is 'Moi phien gui xe. plate_verified=false nghia la bien so vao bi mo/OCR that bai.';
 
 -- -----------------------------------------------------------------------------
--- 5. NHAT KY SU KIEN CONG (SIEU AM + CAM + RFID + SERVO)
+-- 5. NHAT KY SU KIEN CONG (CAM + RFID + SERVO)
 -- -----------------------------------------------------------------------------
 create table if not exists public.gate_events (
   id bigserial primary key,

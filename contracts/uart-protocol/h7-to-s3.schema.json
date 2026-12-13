@@ -7,7 +7,6 @@
   "required": ["type"],
   "oneOf": [
     { "$ref": "#/$defs/slots" },
-    { "$ref": "#/$defs/gateTrigger" },
     { "$ref": "#/$defs/rfid" },
     { "$ref": "#/$defs/heartbeat" }
   ],
@@ -30,23 +29,6 @@
           "minimum": 0,
           "maximum": 10,
           "description": "So o trong. Phai khop voi so bit '0' trong mask."
-        }
-      }
-    },
-    "gateTrigger": {
-      "title": "GateTrigger",
-      "description": "Cam bien sieu am phat hien xe tai cong.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["type", "present"],
-      "properties": {
-        "type": { "const": "gate_trigger" },
-        "present": { "type": "boolean" },
-        "distance_cm": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 500,
-          "description": "Khoang cach do duoc tu HC-SR04 (optional, de debug)"
         }
       }
     },

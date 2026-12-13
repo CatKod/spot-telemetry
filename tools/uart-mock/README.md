@@ -16,7 +16,7 @@ Công cụ Python giả lập 3 cặp giao tiếp **UART NDJSON** ở tốc đ�
 
 | Tham số `--pair` | Quan hệ MCU | Cổng UART tham chiếu (`contracts/uart-protocol/README.md`) | Schema áp dụng | Các loại frame (`type`) |
 | :--- | :--- | :--- | :--- | :--- |
-| `h7-s3` | `STM32H7` ↔ `ESP32-S3` | `UART3` | `contracts/uart-protocol/h7-to-s3.schema.json` (H7 → S3)<br>`contracts/uart-protocol/s3-to-h7.schema.json` (S3 → H7) | H7 → S3: `slots`, `gate_trigger`, `rfid`, `heartbeat`<br>S3 → H7: `cmd`, `heartbeat_ack` |
+| `h7-s3` | `STM32H7` ↔ `ESP32-S3` | `UART3` | `contracts/uart-protocol/h7-to-s3.schema.json` (H7 → S3)<br>`contracts/uart-protocol/s3-to-h7.schema.json` (S3 → H7) | H7 → S3: `slots`, `rfid`, `heartbeat`<br>S3 → H7: `cmd`, `heartbeat_ack` |
 | `s3-cam` | `ESP32-S3` ↔ `ESP32-CAM` | `UART1` | `contracts/uart-protocol/s3-cam.schema.json` | S3 → CAM: `capture`<br>CAM → S3: `ocr_result`, `ocr_error` |
 | `s3-p4` | `ESP32-S3` ↔ `ESP32-P4` | `UART2` | `contracts/uart-protocol/s3-p4.schema.json` | S3 → P4: `ctx`, `tool_res`<br>P4 → S3: `tool_req` |
 
@@ -25,7 +25,7 @@ Quy tắc chung từ `contracts/uart-protocol/README.md`:
 - Mọi frame bắt buộc có trường `type`, là 1 dòng JSON đơn kết thúc bằng `\n`.
 - `uid` của thẻ RFID là chuỗi hex 4–16 ký tự (so sánh không phân biệt hoa thường) hoặc `""` khi không đọc được thẻ.
 - `ESP32-CAM` phải echo đúng `req_id` trong mọi phản hồi `ocr_result` / `ocr_error`.
-- `ESP32-S3` chỉ gửi 1 frame `capture` cho mỗi `gate_trigger` có `present: true`.
+- `ESP32-S3` chỉ gửi 1 frame `capture` cho mỗi lượt quẹt thẻ `rfid`.
 - `ESP32-P4` không kết nối Supabase trực tiếp; mọi dữ liệu động phải qua `ctx` hoặc cặp `tool_req` / `tool_res` với `ESP32-S3`.
 
 ---
@@ -70,17 +70,16 @@ Các tham số CLI của `tools/uart-mock/uart_mock.py`:
 ### 4.1. Kịch bản `normal` (Xe vào hợp lệ)
 
 1. **Khởi tạo & trạng thái bãi:** `STM32H7` gửi `heartbeat` và `slots` (`mask` 10 bit `'0'`, `free: 10`) sang `ESP32-S3`.
-2. **Phát hiện xe tại cổng:** `STM32H7` gửi `gate_trigger` với `present: true` (kèm `distance_cm`).
+2. **Quẹt thẻ RFID:** `STM32H7` gửi frame `rfid` với `uid` hợp lệ (`A1B2C3D4`) và `dir: "IN"`.
 3. **Chụp & OCR biển số:** `ESP32-S3` gửi đúng 1 frame `capture` kèm `req_id` duy nhất (`req_001`) sang `ESP32-CAM`. `ESP32-CAM` trả `ocr_result` echo đúng `req_id`, kèm `plate` hợp lệ và `conf` cao (`0.91`).
-4. **Quẹt thẻ RFID:** `STM32H7` gửi frame `rfid` với `uid` hợp lệ (`A1B2C3D4`) và `dir: "IN"`.
-5. **Mở cổng & hiển thị TFT:** `ESP32-S3` gửi frame `cmd` xuống `STM32H7` với `servo: "OPEN"`, `tft_msg`, `tft_color: "GREEN"`, `hold_ms` chống kẹp và `cmd_id`.
+4. **Mở cổng & hiển thị TFT:** `ESP32-S3` gửi frame `cmd` xuống `STM32H7` với `servo: "OPEN"`, `tft_msg`, `tft_color: "GREEN"`, `hold_ms` giữ thanh chắn và `cmd_id`.
 6. **Bơm ngữ cảnh & truy vấn động sang `ESP32-P4`:** `ESP32-S3` gửi `ctx` (cập nhật `free: 9`, `occupied: [1]`, `gate: "OPEN"`, `ts`) sang `ESP32-P4`. `ESP32-P4` gửi `tool_req` (`tool: "GET_SLOTS"`, `req_id: "t_001"`) và nhận lại `tool_res` (`ok: true`) từ `ESP32-S3`.
 7. **Duy trì sống:** `STM32H7` tiếp tục gửi `heartbeat` định kỳ sang `ESP32-S3`.
 
 ### 4.2. Kịch bản `full` (Bãi đã đầy 10/10 ô)
 
 1. **Bãi đầy:** `STM32H7` gửi frame `slots` với `mask: "1111111111"` và `free: 0` sang `ESP32-S3`.
-2. **Xe mới tiến vào cổng:** `STM32H7` gửi `gate_trigger` (`present: true`).
+2. **Xe mới tiến vào cổng:** `STM32H7` gửi `rfid` → `ESP32-S3` gửi `capture` → `ESP32-CAM` trả `ocr_result`.
 3. **Chụp ảnh & quẹt thẻ:** `ESP32-S3` gửi `capture` sang `ESP32-CAM` và nhận `ocr_result`; `STM32H7` gửi `rfid` với `dir: "IN"`.
 4. **Từ chối mở thanh chắn:** Do bãi không còn chỗ trống, `ESP32-S3` **không** gửi `servo: "OPEN"` mà gửi `cmd` với `servo: "CLOSE"`, thông điệp báo bãi đầy (`tft_msg: "BAI DA DAY"`), `tft_color: "RED"` và `cmd_id` (tầng MQTT ghi nhận `DENIED_FULL`).
 
@@ -93,12 +92,12 @@ Các tham số CLI của `tools/uart-mock/uart_mock.py`:
 
 ### 4.4. Kịch bản `camera_timeout` (ESP32-CAM quá hạn chờ)
 
-1. **Xe tới cổng:** `STM32H7` gửi `gate_trigger` (`present: true`) sang `ESP32-S3`.
+1. **Xe tới cổng:** `STM32H7` gửi `rfid` sang `ESP32-S3` → `ESP32-S3` gửi `capture` sang `ESP32-CAM`.
 2. **Gửi yêu cầu chụp:** `ESP32-S3` gửi frame `capture` với `req_id` sang `ESP32-CAM`.
 3. **CAM báo timeout:** `ESP32-CAM` trả `ocr_error` echo đúng `req_id`, kèm `error: "ocr_timeout"` và `timeout: true`.
 4. **Quẹt thẻ RFID & kích hoạt fallback:** `STM32H7` gửi `rfid` với `uid` hợp lệ. Theo quy tắc fallback trong `contracts/uart-protocol/README.md`, cổng vẫn mở dựa trên thẻ RFID: `ESP32-S3` gửi `cmd` với `servo: "OPEN"`, `tft_msg: "RFID ONLY - UNVERIFIED"`, `tft_color: "YELLOW"` và `hold_ms`, đồng thời tầng MQTT đánh dấu `plate_verified = false` để cảnh báo lên Web Admin.
 
-*(Ngoài 4 kịch bản chính trên, `tools/uart-mock/uart_mock.py` còn có kịch bản phụ `no_vehicle` mô phỏng `gate_trigger` với `present: false` và `ocr_error` với `error: "no_plate_detected"`.)*
+*(Ngoài 4 kịch bản chính trên, `tools/uart-mock/uart_mock.py` còn có kịch bản phụ `no_plate` mô phỏng quẹt `rfid` nhưng CAM trả `ocr_error` với `error: "no_plate_detected"`, fallback mở bằng RFID.)*
 
 ---
 
