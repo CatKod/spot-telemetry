@@ -57,10 +57,6 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define US_TRIG_Pin GPIO_PIN_0
-#define US_TRIG_GPIO_Port GPIOA
-#define US_ECHO_Pin GPIO_PIN_1
-#define US_ECHO_GPIO_Port GPIOA
 #define RFID_CS_Pin GPIO_PIN_4
 #define RFID_CS_GPIO_Port GPIOA
 #define RFID_RST_Pin GPIO_PIN_0
