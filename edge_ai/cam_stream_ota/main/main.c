@@ -11,6 +11,9 @@
 static const char *TAG = "main";
 
 void app_main(void) {
+    /* Bat ring-buffer log som nhat co the de xem duoc qua /logs. */
+    cam_web_init_log_hook();
+
     /* Danh dau ban OTA hien tai hop le de bootloader khong rollback. */
     esp_ota_mark_app_valid_cancel_rollback();
 

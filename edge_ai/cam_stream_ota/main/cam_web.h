@@ -2,6 +2,9 @@
 
 #include <stdbool.h>
 
+/** Bat hook ghi log vao ring-buffer RAM de xem qua web (/logs) khong can UART. */
+void cam_web_init_log_hook(void);
+
 /** Khoi tao OV2640 (AI-Thinker) + den Flash GPIO4. */
 bool cam_web_init_camera(void);
 

@@ -1,5 +1,6 @@
 #include "cam_web.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +12,10 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 static const char *TAG = "cam_web";
@@ -35,37 +39,107 @@ static const char *TAG = "cam_web";
 #define CAM_PIN_PCLK  22
 #define CAM_PIN_FLASH 4
 
+/* ---- Thong so toi uu chong lag ------------------------------------------ */
+#define DEFAULT_FRAME_SIZE   FRAMESIZE_QVGA /* 320x240: nhe & muot */
+#define DEFAULT_JPEG_QUALITY 15             /* 0..63, cao hon = nhe hon */
+#define DEFAULT_XCLK_HZ      12000000       /* 12 MHz: mat chip, it nhieu */
+#define DEFAULT_TARGET_FPS   8              /* Gioi han ~8 FPS chong nghen TCP */
+
+static int s_target_fps = DEFAULT_TARGET_FPS;
+static framesize_t s_cur_size = DEFAULT_FRAME_SIZE;
+static uint32_t s_frames_sent = 0;
+static uint32_t s_drop_count = 0;
+static float s_fps_actual = 0.0f;
+static bool s_has_psram = false;
+
+/* ---- Ring-buffer log de debug online (khong can UART) ------------------- */
+#define LOG_RING_SIZE 8192
+static char s_log_ring[LOG_RING_SIZE];
+static size_t s_log_head = 0;
+static size_t s_log_len = 0;
+static SemaphoreHandle_t s_log_mux;
+static vprintf_like_t s_orig_vprintf = NULL;
+
+static int web_log_vprintf(const char *fmt, va_list args) {
+    char line[256];
+    va_list copy;
+    va_copy(copy, args);
+    int n = vsnprintf(line, sizeof(line), fmt, copy);
+    va_end(copy);
+
+    if (n > 0 && s_log_mux && xSemaphoreTake(s_log_mux, 0) == pdTRUE) {
+        size_t len = (size_t)(n >= (int)sizeof(line) ? (int)sizeof(line) - 1 : n);
+        for (size_t i = 0; i < len; i++) {
+            s_log_ring[s_log_head] = line[i];
+            s_log_head = (s_log_head + 1) % LOG_RING_SIZE;
+            if (s_log_len < LOG_RING_SIZE) {
+                s_log_len++;
+            }
+        }
+        xSemaphoreGive(s_log_mux);
+    }
+
+    if (s_orig_vprintf) {
+        return s_orig_vprintf(fmt, args);
+    }
+    return vprintf(fmt, args);
+}
+
+void cam_web_init_log_hook(void) {
+    if (!s_log_mux) {
+        s_log_mux = xSemaphoreCreateMutex();
+        s_orig_vprintf = esp_log_set_vprintf(web_log_vprintf);
+    }
+}
+
 #define STREAM_BOUNDARY "123456789000000000000987654321"
 static const char *STREAM_CONTENT_TYPE = "multipart/x-mixed-replace;boundary=" STREAM_BOUNDARY;
 static const char *STREAM_BOUNDARY_HDR = "\r\n--" STREAM_BOUNDARY "\r\n";
 static const char *STREAM_PART_HDR     = "Content-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n";
 
-/* ---- Embedded Web UI (Live Stream + Capture + Flash + Wi-Fi OTA) -------- */
+/* ---- Embedded Web UI (Stream + Capture + Config + Debug Online + OTA) --- */
 static const char INDEX_HTML[] =
     "<!DOCTYPE html><html lang='vi'><head><meta charset='utf-8'>"
     "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-    "<title>ESP32-CAM Edge AI — Stream & Wi-Fi OTA</title>"
+    "<title>ESP32-CAM Edge AI — Stream, Debug & OTA</title>"
     "<style>"
-    "body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;padding:20px}"
-    ".wrap{max-width:780px;margin:0 auto}"
-    "h1{font-size:20px;margin:0 0 12px;color:#38bdf8}"
-    ".card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:16px;margin-bottom:16px}"
-    "img{width:100%;max-height:520px;object-fit:contain;background:#020617;border-radius:8px;display:block}"
-    ".row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}"
-    "button,a.btn{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:10px 14px;font-size:14px;font-weight:600;cursor:pointer;text-decoration:none}"
+    "body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;padding:16px}"
+    ".wrap{max-width:860px;margin:0 auto}"
+    "h1{font-size:19px;margin:0 0 12px;color:#38bdf8}"
+    ".card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:14px;margin-bottom:14px}"
+    "img{width:100%;max-height:460px;object-fit:contain;background:#020617;border-radius:8px;display:block}"
+    ".row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}"
+    "button,a.btn,select{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none}"
+    "select{background:#334155;border:1px solid #475569}"
     "button.sec{background:#475569}button.warn{background:#d97706}button:disabled{opacity:.5;cursor:not-allowed}"
+    ".stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}"
+    ".stat{background:#0f172a;border:1px solid #334155;border-radius:8px;padding:8px 10px;font-size:12px}"
+    ".stat b{display:block;font-size:15px;color:#38bdf8;margin-top:2px}"
+    "pre{background:#020617;color:#94a3b8;border:1px solid #334155;border-radius:8px;padding:10px;height:180px;overflow:auto;font-size:11px;line-height:1.4;margin:10px 0 0;white-space:pre-wrap}"
     "input[type=file]{color:#cbd5e1;margin-top:8px}"
     "progress{width:100%;height:12px;margin-top:10px;display:none}"
-    ".msg{margin-top:8px;font-size:13px;color:#94a3b8}"
+    ".msg{margin-top:6px;font-size:13px;color:#94a3b8}"
     "</style></head><body><div class='wrap'>"
-    "<h1>ESP32-CAM Edge AI — Stream & Wi-Fi OTA</h1>"
+    "<h1>ESP32-CAM Edge AI — Stream, Debug Online & Wi-Fi OTA</h1>"
     "<div class='card'>"
     "<img id='stream' alt='Live Stream'>"
     "<div class='row'>"
-    "<a class='btn' href='/capture' download='plate_sample.jpg'>Chup & Tai Anh Mau (.jpg)</a>"
-    "<button class='warn' onclick='toggleFlash()'>Bat / Tat Flash (GPIO4)</button>"
+    "<a class='btn' href='/capture' download='plate_sample.jpg'>Chup Anh Mau (.jpg)</a>"
+    "<button class='warn' onclick='toggleFlash()'>Flash (GPIO4)</button>"
     "<button class='sec' onclick='reloadStream()'>Tai lai Stream</button>"
+    "<select id='res' onchange='setCfg()'><option value='qvga' selected>QVGA 320x240 (Muot)</option><option value='hvga'>HVGA 480x320</option><option value='vga'>VGA 640x480 (Net)</option></select>"
+    "<select id='fps' onchange='setCfg()'><option value='5'>5 FPS</option><option value='8' selected>8 FPS</option><option value='12'>12 FPS</option></select>"
     "</div></div>"
+    "<div class='card'><strong>Debug Online (khong can UART)</strong>"
+    "<div class='stats'>"
+    "<div class='stat'>FPS thuc te<b id='s_fps'>--</b></div>"
+    "<div class='stat'>Wi-Fi RSSI<b id='s_rssi'>--</b></div>"
+    "<div class='stat'>Free Heap<b id='s_heap'>--</b></div>"
+    "<div class='stat'>Free PSRAM<b id='s_psram'>--</b></div>"
+    "<div class='stat'>Uptime<b id='s_up'>--</b></div>"
+    "<div class='stat'>Frames / Drop<b id='s_cnt'>--</b></div>"
+    "</div>"
+    "<pre id='logs'>Dang tai log...</pre></div>"
     "<div class='card'><strong>Cap nhat Firmware qua Wi-Fi (OTA)</strong>"
     "<div class='msg'>Chon file <code>.bin</code> da build tu ESP-IDF roi bam Nap Firmware.</div>"
     "<input type='file' id='fw' accept='.bin'><br>"
@@ -78,6 +152,22 @@ static const char INDEX_HTML[] =
     "function reloadStream(){document.getElementById('stream').src=streamUrl()}"
     "reloadStream();"
     "function toggleFlash(){flashOn=!flashOn;fetch('/flash?on='+(flashOn?1:0))}"
+    "function setCfg(){var r=document.getElementById('res').value,f=document.getElementById('fps').value;fetch('/config?size='+r+'&fps='+f)}"
+    "function refreshDebug(){"
+    "fetch('/health').then(r=>r.json()).then(d=>{"
+    "document.getElementById('s_fps').textContent=d.fps_actual.toFixed(1);"
+    "document.getElementById('s_rssi').textContent=d.rssi+' dBm';"
+    "document.getElementById('s_heap').textContent=Math.round(d.free_heap/1024)+' KB';"
+    "document.getElementById('s_psram').textContent=Math.round(d.free_psram/1024)+' KB';"
+    "document.getElementById('s_up').textContent=d.uptime_sec+' s';"
+    "document.getElementById('s_cnt').textContent=d.frames_sent+' / '+d.drop_count;"
+    "}).catch(()=>{});"
+    "fetch('/logs').then(r=>r.text()).then(t=>{"
+    "var el=document.getElementById('logs');var atBot=el.scrollTop+el.clientHeight>=el.scrollHeight-20;"
+    "el.textContent=t;if(atBot)el.scrollTop=el.scrollHeight;"
+    "}).catch(()=>{});"
+    "}"
+    "setInterval(refreshDebug,2000);refreshDebug();"
     "function uploadOta(){"
     "var f=document.getElementById('fw').files[0];if(!f){alert('Chon file .bin truoc');return;}"
     "var btn=document.getElementById('otaBtn'),p=document.getElementById('prog'),s=document.getElementById('status');"
@@ -101,7 +191,7 @@ bool cam_web_init_camera(void) {
     gpio_config(&io);
     gpio_set_level(CAM_PIN_FLASH, 0);
 
-    bool has_psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+    s_has_psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
     camera_config_t cfg = {
         .pin_pwdn     = CAM_PIN_PWDN,
         .pin_reset    = CAM_PIN_RESET,
@@ -119,14 +209,14 @@ bool cam_web_init_camera(void) {
         .pin_vsync    = CAM_PIN_VSYNC,
         .pin_href     = CAM_PIN_HREF,
         .pin_pclk     = CAM_PIN_PCLK,
-        .xclk_freq_hz = 20000000,
+        .xclk_freq_hz = DEFAULT_XCLK_HZ,
         .ledc_timer   = LEDC_TIMER_0,
         .ledc_channel = LEDC_CHANNEL_0,
         .pixel_format = PIXFORMAT_JPEG,
-        .frame_size   = has_psram ? FRAMESIZE_VGA : FRAMESIZE_QVGA,
-        .jpeg_quality = 10,
-        .fb_count     = has_psram ? 2 : 1,
-        .fb_location  = has_psram ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM,
+        .frame_size   = DEFAULT_FRAME_SIZE,
+        .jpeg_quality = DEFAULT_JPEG_QUALITY,
+        .fb_count     = s_has_psram ? 2 : 1,
+        .fb_location  = s_has_psram ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM,
         .grab_mode    = CAMERA_GRAB_LATEST,
     };
 
@@ -135,7 +225,9 @@ bool cam_web_init_camera(void) {
         ESP_LOGE(TAG, "esp_camera_init that bai: %s", esp_err_to_name(err));
         return false;
     }
-    ESP_LOGI(TAG, "Camera san sang (%s)", has_psram ? "VGA + PSRAM" : "QVGA + DRAM");
+    ESP_LOGI(TAG, "Camera san sang: QVGA 320x240, quality=%d, XCLK=%dMHz, target=%d FPS, PSRAM=%s",
+             DEFAULT_JPEG_QUALITY, DEFAULT_XCLK_HZ / 1000000, s_target_fps,
+             s_has_psram ? "yes" : "no");
     return true;
 }
 
@@ -170,6 +262,97 @@ static esp_err_t flash_handler(httpd_req_t *req) {
     gpio_set_level(CAM_PIN_FLASH, on);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, on ? "{\"flash\":true}" : "{\"flash\":false}");
+}
+
+static esp_err_t config_handler(httpd_req_t *req) {
+    char q[64] = {0};
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
+        char val[16] = {0};
+        sensor_t *s = esp_camera_sensor_get();
+        if (s && httpd_query_key_value(q, "size", val, sizeof(val)) == ESP_OK) {
+            if (strcmp(val, "vga") == 0 && s_has_psram) {
+                s_cur_size = FRAMESIZE_VGA;
+            } else if (strcmp(val, "hvga") == 0 && s_has_psram) {
+                s_cur_size = FRAMESIZE_HVGA;
+            } else {
+                s_cur_size = FRAMESIZE_QVGA;
+            }
+            s->set_framesize(s, s_cur_size);
+            ESP_LOGI(TAG, "Doi do phan giai -> %s", val);
+        }
+        if (httpd_query_key_value(q, "fps", val, sizeof(val)) == ESP_OK) {
+            int fps = atoi(val);
+            if (fps >= 1 && fps <= 20) {
+                s_target_fps = fps;
+                ESP_LOGI(TAG, "Doi target FPS -> %d", s_target_fps);
+            }
+        }
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static const char *reset_reason_str(esp_reset_reason_t r) {
+    switch (r) {
+        case ESP_RST_POWERON:  return "poweron";
+        case ESP_RST_SW:       return "sw_reset";
+        case ESP_RST_PANIC:    return "panic";
+        case ESP_RST_INT_WDT:  return "int_wdt";
+        case ESP_RST_TASK_WDT: return "task_wdt";
+        case ESP_RST_BROWNOUT: return "brownout";
+        default:               return "other";
+    }
+}
+
+static esp_err_t health_handler(httpd_req_t *req) {
+    wifi_ap_record_t ap = {0};
+    int rssi = 0;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        rssi = ap.rssi;
+    }
+    uint32_t free_heap = (uint32_t)esp_get_free_heap_size();
+    uint32_t min_heap  = (uint32_t)esp_get_minimum_free_heap_size();
+    uint32_t free_psram = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    int64_t up_sec = esp_timer_get_time() / 1000000LL;
+
+    char json[320];
+    snprintf(json, sizeof(json),
+             "{\"uptime_sec\":%lld,\"rssi\":%d,\"free_heap\":%lu,\"min_free_heap\":%lu,"
+             "\"free_psram\":%lu,\"target_fps\":%d,\"fps_actual\":%.2f,"
+             "\"frames_sent\":%lu,\"drop_count\":%lu,\"reset_reason\":\"%s\"}",
+             (long long)up_sec, rssi, (unsigned long)free_heap, (unsigned long)min_heap,
+             (unsigned long)free_psram, s_target_fps, (double)s_fps_actual,
+             (unsigned long)s_frames_sent, (unsigned long)s_drop_count,
+             reset_reason_str(esp_reset_reason()));
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    return httpd_resp_sendstr(req, json);
+}
+
+static esp_err_t logs_handler(httpd_req_t *req) {
+    char *out = malloc(LOG_RING_SIZE + 1);
+    if (!out) {
+        httpd_resp_send_500(req);
+        return ESP_FAIL;
+    }
+
+    size_t len = 0;
+    if (s_log_mux && xSemaphoreTake(s_log_mux, pdMS_TO_TICKS(100)) == pdTRUE) {
+        len = s_log_len;
+        size_t start = (s_log_head + LOG_RING_SIZE - len) % LOG_RING_SIZE;
+        for (size_t i = 0; i < len; i++) {
+            out[i] = s_log_ring[(start + i) % LOG_RING_SIZE];
+        }
+        xSemaphoreGive(s_log_mux);
+    }
+    out[len] = '\0';
+
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    esp_err_t res = httpd_resp_send(req, out, (ssize_t)len);
+    free(out);
+    return res;
 }
 
 static void reboot_task(void *arg) {
@@ -249,12 +432,16 @@ static esp_err_t stream_handler(httpd_req_t *req) {
     char part_buf[128];
     httpd_resp_set_type(req, STREAM_CONTENT_TYPE);
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-    httpd_resp_set_hdr(req, "X-Framerate", "15");
 
     esp_err_t res = ESP_OK;
+    int64_t win_start = esp_timer_get_time();
+    uint32_t win_frames = 0;
+
     while (res == ESP_OK) {
+        int64_t t0 = esp_timer_get_time();
         camera_fb_t *fb = esp_camera_fb_get();
         if (!fb) {
+            s_drop_count++;
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
@@ -268,6 +455,23 @@ static esp_err_t stream_handler(httpd_req_t *req) {
             res = httpd_resp_send_chunk(req, (const char *)fb->buf, (ssize_t)fb->len);
         }
         esp_camera_fb_return(fb);
+
+        if (res == ESP_OK) {
+            s_frames_sent++;
+            win_frames++;
+            int64_t now = esp_timer_get_time();
+            int64_t win_us = now - win_start;
+            if (win_us >= 2000000LL) {
+                s_fps_actual = (float)win_frames * 1000000.0f / (float)win_us;
+                win_start = now;
+                win_frames = 0;
+            }
+            /* Gioi han FPS & nhuong CPU cho Wi-Fi stack chong nghen TCP. */
+            int min_period_ms = 1000 / (s_target_fps > 0 ? s_target_fps : 8);
+            int elapsed_ms = (int)((now - t0) / 1000LL);
+            int delay_ms = min_period_ms - elapsed_ms;
+            vTaskDelay(pdMS_TO_TICKS(delay_ms > 20 ? delay_ms : 20));
+        }
     }
     return res;
 }
@@ -278,6 +482,7 @@ bool cam_web_start_servers(void) {
     web_cfg.server_port = 80;
     web_cfg.ctrl_port = 32768;
     web_cfg.stack_size = 8192;
+    web_cfg.max_uri_handlers = 10;
 
     if (httpd_start(&web_srv, &web_cfg) != ESP_OK) {
         ESP_LOGE(TAG, "Khong mo duoc Web server port 80");
@@ -287,10 +492,16 @@ bool cam_web_start_servers(void) {
     const httpd_uri_t u_index   = {.uri = "/",        .method = HTTP_GET,  .handler = index_handler};
     const httpd_uri_t u_capture = {.uri = "/capture", .method = HTTP_GET,  .handler = capture_handler};
     const httpd_uri_t u_flash   = {.uri = "/flash",   .method = HTTP_GET,  .handler = flash_handler};
+    const httpd_uri_t u_config  = {.uri = "/config",  .method = HTTP_GET,  .handler = config_handler};
+    const httpd_uri_t u_health  = {.uri = "/health",  .method = HTTP_GET,  .handler = health_handler};
+    const httpd_uri_t u_logs    = {.uri = "/logs",    .method = HTTP_GET,  .handler = logs_handler};
     const httpd_uri_t u_ota     = {.uri = "/ota",     .method = HTTP_POST, .handler = ota_handler};
     httpd_register_uri_handler(web_srv, &u_index);
     httpd_register_uri_handler(web_srv, &u_capture);
     httpd_register_uri_handler(web_srv, &u_flash);
+    httpd_register_uri_handler(web_srv, &u_config);
+    httpd_register_uri_handler(web_srv, &u_health);
+    httpd_register_uri_handler(web_srv, &u_logs);
     httpd_register_uri_handler(web_srv, &u_ota);
 
     httpd_handle_t stream_srv = NULL;
@@ -298,6 +509,8 @@ bool cam_web_start_servers(void) {
     stream_cfg.server_port = 81;
     stream_cfg.ctrl_port = 32769;
     stream_cfg.stack_size = 6144;
+    stream_cfg.send_wait_timeout = 3;
+    stream_cfg.recv_wait_timeout = 3;
 
     if (httpd_start(&stream_srv, &stream_cfg) != ESP_OK) {
         ESP_LOGE(TAG, "Khong mo duoc Stream server port 81");
@@ -307,6 +520,6 @@ bool cam_web_start_servers(void) {
     const httpd_uri_t u_stream = {.uri = "/stream", .method = HTTP_GET, .handler = stream_handler};
     httpd_register_uri_handler(stream_srv, &u_stream);
 
-    ESP_LOGI(TAG, "Web UI (port 80) + MJPEG Stream (port 81) da san sang");
+    ESP_LOGI(TAG, "Web UI + Debug Online (port 80) + MJPEG Stream (port 81) san sang");
     return true;
 }
