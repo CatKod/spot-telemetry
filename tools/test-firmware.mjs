@@ -69,6 +69,15 @@ const SUITES = [
       'firmware/esp32-p4-chatbot/main/chatbot_parse.c',
     ],
   },
+  {
+    // The portable half of the P4 <-> S3 link: JSON in, JSON out, no IDF.
+    name: 'esp32_p4_link',
+    includes: ['firmware/esp32-p4-chatbot-2/main'],
+    sources: [
+      'firmware/test/test_p4_link.c',
+      'firmware/esp32-p4-chatbot-2/main/p4_ctx_link.c',
+    ],
+  },
 ];
 
 let failed = false;

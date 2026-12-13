@@ -68,6 +68,7 @@
 #include "nd_tokenizer.h"
 #include "engine_iface.h"
 #include "tools_schema.h"
+#include "port_link_s3.h"
 
 #define MODEL_LABEL   "model"
 #define READ_CHUNK    (64 * 1024)
@@ -591,12 +592,36 @@ typedef void (*tool_fn)(const char *args);
  * the model's own reasoning said "parking_status returns free slots but no
  * count". The name has to be the question the user is asking. */
 /* No arguments. The real free/occupied count comes from the S3 context
- * injection (`ctx` frame of the s3-p4 contract); until that is wired, print
- * the call and let the log carry it. */
+ * injection (`ctx` frame of the s3-p4 contract). Two sources, in this order:
+ *
+ *  1. the last `ctx` S3 pushed - free, cheap, already in RAM;
+ *  2. a live `GET_SLOTS` over UART when no `ctx` has ever arrived (cold boot
+ *     with S3 still starting), which is the same contract frame the tool
+ *     routing path uses.
+ *
+ * If neither is available the answer says so. Printing a made-up number here
+ * would be the one failure a demo cannot recover from: the screen would show a
+ * count that disagrees with the board. */
 static void tool_parking_status(const char *args)
 {
+    p4_ctx_t ctx;
+
     (void)args;
-    printf("ACT count_free_slots\n");
+    port_link_s3_ctx(&ctx);
+    if (!ctx.valid) {
+        int  free_slots = 0;
+        char reason[40] = "";
+
+        if (port_link_s3_tool_call("GET_SLOTS", NULL, 1500, &free_slots, reason, sizeof(reason))) {
+            printf("ACT count_free_slots free=%d source=tool\n", free_slots);
+        } else {
+            printf("ACT count_free_slots unknown reason=%s\n", reason);
+        }
+        fflush(stdout);
+        return;
+    }
+    printf("ACT count_free_slots free=%d occupied=%d gate=%s source=ctx\n", ctx.free_count,
+           ctx.occupied_count, ctx.gate_open ? "OPEN" : "CLOSED");
     fflush(stdout);
 }
 
@@ -622,13 +647,41 @@ static void tool_find_car(const char *args)
         fflush(stdout);
         return;
     }
-    if (has_plate && has_card)
-        printf("ACT find_car plate=%s card=%04.0f\n", plate, card);
-    else if (has_plate)
-        printf("ACT find_car plate=%s\n", plate);
-    else
-        printf("ACT find_car card=%04.0f\n", card);
-    fflush(stdout);
+
+    /* `find_car` asks where a car is parked, which lives in the database and
+     * not in the S3 context - so it is a live tool call. The card path goes
+     * through CHECK_CARD, the plate path through GET_SESSION; the card wins
+     * when both are present because a card identifies one car exactly while a
+     * plate can be the same on another province's plate. */
+    {
+        int  free_slots = 0;
+        char reason[40] = "";
+        bool ok;
+
+        if (has_card) {
+            char card_arg[8];
+
+            snprintf(card_arg, sizeof(card_arg), "%04.0f", card);
+            ok = port_link_s3_tool_call("CHECK_CARD", card_arg, 1500, &free_slots, reason,
+                                        sizeof(reason));
+        } else {
+            ok = port_link_s3_tool_call("GET_SESSION", plate, 1500, &free_slots, reason,
+                                        sizeof(reason));
+        }
+
+        if (has_plate && has_card) {
+            printf("ACT find_car plate=%s card=%04.0f ok=%d", plate, card, ok ? 1 : 0);
+        } else if (has_plate) {
+            printf("ACT find_car plate=%s ok=%d", plate, ok ? 1 : 0);
+        } else {
+            printf("ACT find_car card=%04.0f ok=%d", card, ok ? 1 : 0);
+        }
+        if (!ok) {
+            printf(" reason=%s", reason);
+        }
+        printf("\n");
+        fflush(stdout);
+    }
 }
 
 /* --- chat_reply ---------------------------------------------------------- */
@@ -3703,6 +3756,14 @@ void app_main(void)
            esp_get_idf_version(), esp_psram_get_size());
     heap_report("start");
 
+    /* The S3 link comes up before the model: it costs 4 KB of stack and no
+     * PSRAM, and a ctx frame that arrives while the model is still being
+     * opened is already valid state by the time the first question is asked.
+     * It also keeps the radio-free path the same on a board standing alone -
+     * no S3 just means no ctx and no tool answers. */
+    if (!port_link_s3_init())
+        printf("ERR link_s3 — chatbot will answer without live data\n");
+
     worker_start();
 
     /* Cold start, in the same units as everything else here: the flash-to-PSRAM
@@ -3811,6 +3872,7 @@ void app_main(void)
         if (!strcmp(line, "!help")) {
             printf("EVT commands: !bench [n] !two [n] !sessions 1|2 !convcheck !cores 1|2 !sink [n] !free !think 0|1 "
                    "!cq int|lut|pie0|pie1|fl|pf|w8on|w8off|w8p1|w8p2|w8p4 "
+                   "!ctx !tool GET_SLOTS "
                    "!micro !fwht !quant !log !arith !stages !libm !dma\n"
                    "EVT anything else is a request to the model\n");
         } else if (!strncmp(line, "!sessions", 9)) {
@@ -3922,6 +3984,45 @@ void app_main(void)
             printf("EVT cores=%d\n", s_dual ? 2 : 1);
         } else if (!strcmp(line, "!free")) {
             heap_report("now");
+        } else if (!strncmp(line, "!ctx", 4)) {
+            /* Live view of what S3 has told us: the same state the model is fed
+             * when it calls count_free_slots. Printed on demand rather than at
+             * boot so a ctx arriving later is visible without a reboot. */
+            p4_ctx_t c;
+            int i;
+
+            port_link_s3_ctx(&c);
+            printf("EVT ctx valid=%d free=%d occupied=%d gate=%s online=%d frames=%u bytes=%u\n",
+                   c.valid ? 1 : 0, c.free_count, c.occupied_count,
+                   c.gate_open ? "OPEN" : "CLOSED", port_link_s3_online() ? 1 : 0,
+                   port_link_s3_rx_frames(), port_link_s3_rx_bytes());
+            if (c.occupied_count > 0) {
+                printf("EVT ctx slots");
+                for (i = 0; i < c.occupied_count; i++)
+                    printf(" %u", (unsigned)c.occupied[i]);
+                printf("\n");
+            }
+            if (c.recent_plate[0] != '\0')
+                printf("EVT ctx recent_in=%s\n", c.recent_plate);
+            fflush(stdout);
+        } else if (!strncmp(line, "!tool", 5)) {
+            /* `!tool GET_SLOTS` / `!tool CHECK_CARD 1234` / `!tool GET_SESSION 30M4253`
+             * exercises the UART round trip without going through the model, so a
+             * broken link is told apart from a wrong model answer. */
+            char tool[16] = "", arg[40] = "";
+            int  free_slots = 0;
+            char reason[40] = "";
+
+            if (sscanf(line + 5, "%15s %39s", tool, arg) >= 1) {
+                bool ok = port_link_s3_tool_call(tool, arg[0] ? arg : NULL, 2000, &free_slots,
+                                                 reason, sizeof(reason));
+                printf("EVT tool %s ok=%d free=%d reason=%s\n", tool, ok ? 1 : 0, free_slots,
+                       reason);
+            } else {
+                printf("EVT usage: !tool GET_SLOTS | !tool CHECK_CARD 1234 | "
+                       "!tool GET_SESSION 30M4253\n");
+            }
+            fflush(stdout);
         } else if (!strncmp(line, "!think", 6)) {
             s_show_think = (len > 6) ? (line[7] != '0') : !s_show_think;
             printf("EVT think=%d\n", s_show_think);
