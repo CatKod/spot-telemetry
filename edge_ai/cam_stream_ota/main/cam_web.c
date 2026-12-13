@@ -164,7 +164,7 @@ static const char INDEX_HTML[] =
     "function runOcr(){"
     "var b=document.getElementById('ocrBtn'),r=document.getElementById('ocrRes');"
     "b.disabled=true;r.textContent='Dang chay SpotLPR-V3 INT8 (tam dung stream)...';"
-    "fetch('/ocr').then(x=>x.json()).then(d=>{"
+    "fetch('/ocr').then(async x=>{if(!x.ok)throw new Error(await x.text());return x.json();}).then(d=>{"
     "b.disabled=false;"
     "r.textContent='Bien so: '+(d.plate||'--')+' | Conf: '+(d.confidence*100).toFixed(1)+'% | Flash: '+(d.flash_used?'CO':'Khong')+' | S1: '+d.stage1_ms+'ms | S2: '+d.stage2_ms+'ms | Arena: '+Math.round(d.arena_used_bytes/1024)+'KB ('+d.arena_loc+') | DRAM: '+Math.round(d.free_dram/1024)+'KB';"
     "setTimeout(reloadStream,300);"
@@ -237,6 +237,20 @@ bool cam_web_init_camera(void) {
         .fb_location  = s_has_psram ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM,
         .grab_mode    = CAMERA_GRAB_LATEST,
     };
+
+    /* Power-cycle OV2640 qua chan PWDN (GPIO32) de tranh Mismatch PID=0x0 sau SW reset / OTA */
+    gpio_config_t pwdn_io = {
+        .pin_bit_mask = 1ULL << CAM_PIN_PWDN,
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&pwdn_io);
+    gpio_set_level(CAM_PIN_PWDN, 1);
+    vTaskDelay(pdMS_TO_TICKS(60));
+    gpio_set_level(CAM_PIN_PWDN, 0);
+    vTaskDelay(pdMS_TO_TICKS(60));
 
     esp_err_t err = esp_camera_init(&cfg);
     if (err != ESP_OK) {

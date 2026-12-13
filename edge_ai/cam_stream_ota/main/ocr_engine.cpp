@@ -25,8 +25,9 @@ static const char *kCharset = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static const int kNumClasses = 38;
 static const int kTimeSteps = 32;
 
-/* Arena uu tien DRAM noi (MALLOC_CAP_INTERNAL), fallback PSRAM neu DRAM bi phan manh */
-static const size_t kArenaBytes = 128 * 1024;
+/* Arena: thu 128 KB trong DRAM noi truoc; neu DRAM bi phan manh thi dung 384 KB trong PSRAM (du cho esp-nn scratch) */
+static const size_t kArenaDramBytes  = 128 * 1024;
+static const size_t kArenaPsramBytes = 384 * 1024;
 
 static bool decode_jpeg_to_gray_psram(
     const uint8_t *jpg_buf,
@@ -182,7 +183,12 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
 
     plate_roi_t roi = {};
     plate_detect_roi_gray(gray, gw, gh, &roi);
-    uint8_t strip[PLATE_STRIP_SIZE];
+    uint8_t *strip = (uint8_t *)heap_caps_malloc(PLATE_STRIP_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!strip) strip = (uint8_t *)malloc(PLATE_STRIP_SIZE);
+    if (!strip) {
+        free(gray);
+        return false;
+    }
     bool is2 = plate_crop_to_strip(gray, gw, gh, &roi, strip);
     free(gray);
     int64_t t1_end = esp_timer_get_time();
@@ -191,24 +197,30 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
     out->is_two_line = is2;
     out->stage1_ms = (uint32_t)((t1_end - t1_start) / 1000LL);
 
-    /* ---- Stage 2: Khoi tao TFLite Micro (uu tien DRAM noi) & Invoke ---- */
+    /* ---- Stage 2: Khoi tao TFLite Micro (uu tien DRAM noi, fallback PSRAM 384 KB) ---- */
     out->free_dram_before = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     size_t largest_dram = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 
     uint8_t *arena = nullptr;
+    size_t arena_size = 0;
     bool in_dram = false;
-    if (largest_dram >= kArenaBytes) {
-        arena = (uint8_t *)heap_caps_malloc(kArenaBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        in_dram = (arena != nullptr);
+    if (largest_dram >= kArenaDramBytes) {
+        arena = (uint8_t *)heap_caps_malloc(kArenaDramBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (arena) {
+            arena_size = kArenaDramBytes;
+            in_dram = true;
+        }
     }
     if (!arena) {
-        ESP_LOGW(TAG, "DRAM noi khong du khoi lien tuc %u B (largest=%u B) -> fallback PSRAM",
-                 (unsigned)kArenaBytes, (unsigned)largest_dram);
-        arena = (uint8_t *)heap_caps_malloc(kArenaBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        ESP_LOGW(TAG, "DRAM noi khong du khoi lien tuc %u B (largest=%u B) -> dung PSRAM %u B",
+                 (unsigned)kArenaDramBytes, (unsigned)largest_dram, (unsigned)kArenaPsramBytes);
+        arena = (uint8_t *)heap_caps_malloc(kArenaPsramBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        arena_size = kArenaPsramBytes;
         in_dram = false;
     }
     if (!arena) {
-        ESP_LOGE(TAG, "Khong cap phat duoc Tensor Arena (%u B)", (unsigned)kArenaBytes);
+        ESP_LOGE(TAG, "Khong cap phat duoc Tensor Arena");
+        free(strip);
         return false;
     }
     out->arena_in_dram = in_dram;
@@ -218,6 +230,7 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
     if (model->version() != TFLITE_SCHEMA_VERSION) {
         ESP_LOGE(TAG, "TFLite schema mismatch: %lu != %d", (unsigned long)model->version(), TFLITE_SCHEMA_VERSION);
         free(arena);
+        free(strip);
         return false;
     }
 
@@ -230,10 +243,11 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
     resolver.AddQuantize();
     resolver.AddDequantize();
 
-    tflite::MicroInterpreter interpreter(model, resolver, arena, kArenaBytes);
+    tflite::MicroInterpreter interpreter(model, resolver, arena, arena_size);
     if (interpreter.AllocateTensors() != kTfLiteOk) {
-        ESP_LOGE(TAG, "AllocateTensors() that bai (arena=%u B)", (unsigned)kArenaBytes);
+        ESP_LOGE(TAG, "AllocateTensors() that bai (arena=%u B)", (unsigned)arena_size);
         free(arena);
+        free(strip);
         return false;
     }
 
@@ -252,6 +266,7 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
         if (q > 127) q = 127;
         in_data[i] = (int8_t)q;
     }
+    free(strip);
 
     if (interpreter.Invoke() != kTfLiteOk) {
         ESP_LOGE(TAG, "TFLM Invoke() that bai");
