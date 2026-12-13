@@ -2,14 +2,14 @@ menu "Edge AI ESP32-CAM Stream & OTA"
 
     config EDGE_CAM_WIFI_SSID
         string "Wi-Fi SSID (STA mode, de trong de chay SoftAP)"
-        default ""
+        default "Tang2"
         help
             Nhap ten Wi-Fi router de ket noi cung mang LAN voi may tinh.
-            Neu de trong hoac ket noi that bai, CAM se tu phat SoftAP.
+            Mac dinh ket noi toi "Tang2". Neu that bai, CAM bat them SoftAP (APSTA).
 
     config EDGE_CAM_WIFI_PASS
         string "Wi-Fi Password (STA mode)"
-        default ""
+        default "oanhvinh"
 
     config EDGE_CAM_AP_SSID
         string "Fallback SoftAP SSID"
