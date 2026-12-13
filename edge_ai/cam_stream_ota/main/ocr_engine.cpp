@@ -20,16 +20,16 @@
 
 static const char *TAG = "ocr_engine";
 
-/* Model SpotLPR-V4b INT8 (~201.5 KB) nhung trong Flash rodata */
-extern const uint8_t _binary_spotlpr_v4_int8_tflite_start[];
-extern const uint8_t _binary_spotlpr_v4_int8_tflite_end[];
+/* Model SpotLPR-V3 clean 4-op INT8 (485.5 KB) nhung trong Flash rodata */
+extern const uint8_t _binary_spotlpr_v3_clean_int8_tflite_start[];
+extern const uint8_t _binary_spotlpr_v3_clean_int8_tflite_end[];
 
 static const char *kCharset = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static const int kNumClasses = 38;
 static const int kTimeSteps = 32;
 
-/* Pre-allocated 80 KB Arena trong DRAM noi (do thuc te arena_used = 71,468 B -> du +10 KB, con ~45 KB free DRAM) */
-static const size_t kPreallocDramArena = 80 * 1024;
+/* Pre-allocated 108 KB Arena trong DRAM noi (cho SpotLPR-V3); tu dong fallback PSRAM 256 KB neu can */
+static const size_t kPreallocDramArena = 108 * 1024;
 static const size_t kFallbackPsramArena = 256 * 1024;
 
 static uint8_t *s_arena = nullptr;
@@ -321,7 +321,7 @@ static void ocr_worker_task(void *arg) {
 
     /* ---- Stage 2: TFLite Micro Invoke tren Core 1 ---- */
     int64_t t2_start = esp_timer_get_time();
-    const tflite::Model *model = tflite::GetModel(_binary_spotlpr_v4_int8_tflite_start);
+    const tflite::Model *model = tflite::GetModel(_binary_spotlpr_v3_clean_int8_tflite_start);
     if (model->version() != TFLITE_SCHEMA_VERSION) {
         ESP_LOGE(TAG, "TFLite schema mismatch");
         free(strip);

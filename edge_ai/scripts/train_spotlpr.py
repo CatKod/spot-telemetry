@@ -354,7 +354,7 @@ def export_to_tflite_int8(
     pt_model.eval().cpu()
 
     # Build exact mirror in tf.keras (NHWC, pure TFLite Micro built-in ops)
-    inp = tf.keras.Input(shape=(STRIP_H, STRIP_W, 1), name="gray_strip")
+    inp = tf.keras.Input(batch_shape=(1, STRIP_H, STRIP_W, 1), name="gray_strip")
     x = tf.keras.layers.Conv2D(24, (3, 3), strides=(2, 2), padding="same", name="stem")(inp)
     x = tf.keras.layers.ReLU(max_value=6.0)(x)
 
@@ -382,7 +382,6 @@ def export_to_tflite_int8(
     x = tf.keras.layers.ReLU(max_value=6.0)(x)
 
     x = tf.keras.layers.Conv2D(NUM_CLASSES, (1, 1), strides=(1, 1), padding="valid", name="head")(x)
-    x = tf.keras.layers.Reshape((32, NUM_CLASSES))(x)
     out = tf.keras.layers.Softmax(axis=-1, name="probs")(x)
     kmodel = tf.keras.Model(inp, out, name="SpotLPRv3")
 
