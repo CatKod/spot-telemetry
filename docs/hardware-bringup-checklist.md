@@ -146,6 +146,8 @@ Vai trò: nhận lệnh `capture` qua UART từ `ESP32-S3`, chụp ảnh biển 
 
 ### 3.2. Build & Flash firmware
 
+> **Ghi chú phần cứng thực tế:** `ESP32-CAM` này **không thể nạp tự động** qua USB (phải bấm thủ công nút `GPIO0`, `RST` trên đế nạp và `RST` trên chip theo đúng trình tự). Hiện `ESP32-CAM` đã có sẵn firmware Wi-Fi OTA, nên từ nay về sau **hãy nạp code qua OTA** khi cập nhật firmware mới.
+
 - [ ] Kiểm tra ESP-IDF (`v5.5` hoặc `v6.0` theo `firmware/esp32-cam/MODULE.md`):
   ```bash
   idf.py --version

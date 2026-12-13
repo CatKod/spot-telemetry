@@ -10,7 +10,10 @@ Thư mục này chuẩn bị dữ liệu và công cụ thu thập ảnh thực 
   - **Giao diện Web** tại `http://<ip>/`: xem video live, nút chụp & tải ảnh mẫu `.jpg` (`/capture`), bật/tắt đèn Flash `GPIO4` (`/flash`).
   - **Nạp firmware qua Wi-Fi (OTA)** tại `POST /ota`: chọn file `.bin` ngay trên trình duyệt để cập nhật firmware mới không cần rút `GPIO0` / cắm USB-TTL.
 
-## 2. Build & nạp lần đầu qua USB (`ESP32-CAM-MB`)
+## 2. Build & nạp firmware (Ưu tiên OTA qua Wi-Fi)
+
+> **Ghi chú phần cứng thực tế:** `ESP32-CAM` này **không thể nạp tự động** qua USB — nếu nạp dây phải ấn thủ công nút **`GPIO0`**, **`RST` trên đế nạp** và **`RST` trên chip** theo đúng quy tắc.
+> Vì `ESP32-CAM` hiện đã được nạp sẵn firmware hỗ trợ **Wi-Fi OTA**, từ nay về sau chỉ cần **build ra `.bin` rồi nạp trực tiếp qua OTA** trên trình duyệt (`http://<ip>/`).
 
 ```powershell
 . .\tools\idf-env.ps1

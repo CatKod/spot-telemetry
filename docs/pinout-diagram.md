@@ -74,6 +74,8 @@ flowchart LR
 | **Phương án B — Có dây (`UART1`)** | `GPIO14` (`TX`), `GPIO15` (`RX`) | `GPIO18` (`RX`), `GPIO17` (`TX`) của S3 | Điều kiện: không cắm thẻ SD. Giữ nguyên `GPIO1/GPIO3` để nạp code qua đế `ESP32-CAM-MB`. |
 | **Đèn Flash có sẵn** | `GPIO4` | *(Tích hợp trên board)* | Có thể bật nhẹ khi chụp nếu thiếu sáng. |
 
+> **Ghi chú nạp code `ESP32-CAM`:** Board này **không hỗ trợ auto-reset nạp tự động** qua USB (phải bấm thủ công nút `GPIO0`, `RST` trên đế nạp và `RST` trên chip đúng trình tự). Hiện tại `ESP32-CAM` đã được nạp sẵn firmware Wi-Fi OTA (`edge_ai/cam_stream_ota`), nên từ nay về sau **hãy nạp code qua Wi-Fi OTA** thay vì cắm dây nạp lại.
+
 ---
 
 ### 2.4. `ESP32-P4` — Guition **`JC-ESP32P4-M3-DEV`** (rev 1.0, ESP-IDF v5.5)

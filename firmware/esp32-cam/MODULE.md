@@ -48,7 +48,11 @@ Kết quả: `build/esp32-cam.bin` ~817 KB, 47% partition trống.
 
 ## Nạp firmware
 
-Board AI-Thinker không có USB; cần đế `ESP32-CAM-MB` (USB-UART qua GPIO1/GPIO3).
+> **Ghi chú phần cứng thực tế (`ESP32-CAM` của dự án):**
+> Board `ESP32-CAM` này **không thể nạp tự động** như các dòng ESP32 khác — khi nạp qua đế USB phải thao tác thủ công đúng trình tự các nút **`GPIO0`**, **`RST` trên đế nạp** và **`RST` trên chip**.
+> **Hiện tại `ESP32-CAM` đã được nạp sẵn firmware hỗ trợ cập nhật qua Wi-Fi (OTA)** (`edge_ai/cam_stream_ota`), vì vậy **từ nay về sau hãy ưu tiên build ra file `.bin` và nạp qua OTA** thay vì nạp dây qua đế USB.
+
+Board AI-Thinker không có USB; cần đế `ESP32-CAM-MB` (USB-UART qua GPIO1/GPIO3) nếu nạp dây lần đầu.
 
 ```powershell
 idf -C firmware/esp32-cam -p COM<n> flash monitor
