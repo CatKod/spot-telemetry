@@ -238,21 +238,30 @@ bool cam_web_init_camera(void) {
         .grab_mode    = CAMERA_GRAB_LATEST,
     };
 
-    /* Power-cycle OV2640 qua chan PWDN (GPIO32) de tranh Mismatch PID=0x0 sau SW reset / OTA */
-    gpio_config_t pwdn_io = {
-        .pin_bit_mask = 1ULL << CAM_PIN_PWDN,
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    gpio_config(&pwdn_io);
-    gpio_set_level(CAM_PIN_PWDN, 1);
-    vTaskDelay(pdMS_TO_TICKS(60));
-    gpio_set_level(CAM_PIN_PWDN, 0);
-    vTaskDelay(pdMS_TO_TICKS(60));
+    /* Reset SCCB I2C pins & power-cycle OV2640 qua PWDN (GPIO32), thu toi da 3 lan sau SW reset / OTA */
+    esp_err_t err = ESP_FAIL;
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        gpio_reset_pin((gpio_num_t)CAM_PIN_SIOD);
+        gpio_reset_pin((gpio_num_t)CAM_PIN_SIOC);
+        gpio_config_t pwdn_io = {
+            .pin_bit_mask = 1ULL << CAM_PIN_PWDN,
+            .mode = GPIO_MODE_OUTPUT,
+            .pull_up_en = GPIO_PULLUP_DISABLE,
+            .pull_down_en = GPIO_PULLDOWN_DISABLE,
+            .intr_type = GPIO_INTR_DISABLE,
+        };
+        gpio_config(&pwdn_io);
+        gpio_set_level(CAM_PIN_PWDN, 1);
+        vTaskDelay(pdMS_TO_TICKS(100));
+        gpio_set_level(CAM_PIN_PWDN, 0);
+        vTaskDelay(pdMS_TO_TICKS(100));
 
-    esp_err_t err = esp_camera_init(&cfg);
+        err = esp_camera_init(&cfg);
+        if (err == ESP_OK) break;
+        ESP_LOGW(TAG, "esp_camera_init lan %d that bai (%s), thu lai...", attempt, esp_err_to_name(err));
+        esp_camera_deinit();
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_camera_init that bai: %s", esp_err_to_name(err));
         return false;

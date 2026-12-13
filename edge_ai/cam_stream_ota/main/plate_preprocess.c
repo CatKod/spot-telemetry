@@ -290,14 +290,20 @@ bool plate_crop_to_strip(
         if (y_bot_start >= ch) y_bot_start = ch - 1;
         int bot_h = ch - y_bot_start;
 
-        uint8_t half_a[PLATE_STRIP_H * (PLATE_STRIP_W / 2)];
-        uint8_t half_b[PLATE_STRIP_H * (PLATE_STRIP_W / 2)];
-        resize_bilinear_u8(gray, w, h, x0, y0, cw, y_top_end, half_a, PLATE_STRIP_W / 2, PLATE_STRIP_H);
-        resize_bilinear_u8(gray, w, h, x0, y0 + y_bot_start, cw, bot_h, half_b, PLATE_STRIP_W / 2, PLATE_STRIP_H);
-
-        for (int y = 0; y < PLATE_STRIP_H; y++) {
-            memcpy(out_strip + y * PLATE_STRIP_W, half_a + y * (PLATE_STRIP_W / 2), PLATE_STRIP_W / 2);
-            memcpy(out_strip + y * PLATE_STRIP_W + (PLATE_STRIP_W / 2), half_b + y * (PLATE_STRIP_W / 2), PLATE_STRIP_W / 2);
+        uint8_t *half_a = (uint8_t *)malloc(PLATE_STRIP_H * (PLATE_STRIP_W / 2));
+        uint8_t *half_b = (uint8_t *)malloc(PLATE_STRIP_H * (PLATE_STRIP_W / 2));
+        if (!half_a || !half_b) {
+            free(half_a); free(half_b);
+            resize_bilinear_u8(gray, w, h, x0, y0, cw, ch, out_strip, PLATE_STRIP_W, PLATE_STRIP_H);
+        } else {
+            resize_bilinear_u8(gray, w, h, x0, y0, cw, y_top_end, half_a, PLATE_STRIP_W / 2, PLATE_STRIP_H);
+            resize_bilinear_u8(gray, w, h, x0, y0 + y_bot_start, cw, bot_h, half_b, PLATE_STRIP_W / 2, PLATE_STRIP_H);
+            for (int y = 0; y < PLATE_STRIP_H; y++) {
+                memcpy(out_strip + y * PLATE_STRIP_W, half_a + y * (PLATE_STRIP_W / 2), PLATE_STRIP_W / 2);
+                memcpy(out_strip + y * PLATE_STRIP_W + (PLATE_STRIP_W / 2), half_b + y * (PLATE_STRIP_W / 2), PLATE_STRIP_W / 2);
+            }
+            free(half_a);
+            free(half_b);
         }
     } else {
         resize_bilinear_u8(gray, w, h, x0, y0, cw, ch, out_strip, PLATE_STRIP_W, PLATE_STRIP_H);

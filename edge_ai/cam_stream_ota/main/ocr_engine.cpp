@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -27,21 +28,36 @@ static const char *kCharset = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static const int kNumClasses = 38;
 static const int kTimeSteps = 32;
 
-/* Pre-allocated 96 KB Arena trong DRAM noi (cap phat truoc Wi-Fi & Camera) */
-static const size_t kPreallocDramArena = 96 * 1024;
+/* Pre-allocated 80 KB Arena trong DRAM noi (do thuc te arena_used = 71,468 B -> du +10 KB, con ~45 KB free DRAM) */
+static const size_t kPreallocDramArena = 80 * 1024;
 static const size_t kFallbackPsramArena = 256 * 1024;
 
 static uint8_t *s_arena = nullptr;
 static size_t s_arena_size = 0;
 static bool s_arena_in_dram = false;
 
+/* RTC_NOINIT_ATTR giu lai trang thai checkpoint qua panic/WDT reboot de debug online qua /logs */
+RTC_NOINIT_ATTR static uint32_t s_rtc_magic;
+RTC_NOINIT_ATTR static uint32_t s_rtc_ocr_step;
+RTC_NOINIT_ATTR static uint32_t s_rtc_arena_used;
+RTC_NOINIT_ATTR static uint32_t s_rtc_in_dram;
+
+static void set_ckpt(uint32_t step) {
+    s_rtc_magic = 0x504C5234UL;
+    s_rtc_ocr_step = step;
+}
+
 extern "C" void ocr_engine_prealloc_arena(void) {
+    if (s_rtc_magic == 0x504C5234UL) {
+        ESP_LOGW(TAG, "Last OCR checkpoint truoc reboot: step=%lu, arena_used=%lu B, in_dram=%lu",
+                 (unsigned long)s_rtc_ocr_step, (unsigned long)s_rtc_arena_used, (unsigned long)s_rtc_in_dram);
+    }
     if (s_arena) return;
     size_t free_dram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 
     if (largest >= kPreallocDramArena) {
-        s_arena = (uint8_t *)heap_caps_malloc(kPreallocDramArena, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        s_arena = (uint8_t *)heap_caps_aligned_alloc(16, kPreallocDramArena, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (s_arena) {
             s_arena_size = kPreallocDramArena;
             s_arena_in_dram = true;
@@ -50,7 +66,7 @@ extern "C" void ocr_engine_prealloc_arena(void) {
             return;
         }
     }
-    s_arena = (uint8_t *)heap_caps_malloc(kFallbackPsramArena, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_arena = (uint8_t *)heap_caps_aligned_alloc(16, kFallbackPsramArena, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (s_arena) {
         s_arena_size = kFallbackPsramArena;
         s_arena_in_dram = false;
@@ -197,6 +213,64 @@ typedef struct {
     bool result_ok;
 } ocr_job_t;
 
+static bool run_tflm_with_arena(
+    const tflite::Model *model,
+    tflite::MicroOpResolver &resolver,
+    uint8_t *arena,
+    size_t arena_size,
+    bool in_dram,
+    const uint8_t *strip,
+    char *raw_plate,
+    size_t raw_plate_sz,
+    float *raw_conf,
+    uint32_t *out_arena_used
+) {
+    tflite::MicroInterpreter interp(model, resolver, arena, arena_size);
+    if (interp.AllocateTensors() != kTfLiteOk) {
+        ESP_LOGW(TAG, "AllocateTensors() khong du voi %u B (%s)",
+                 (unsigned)arena_size, in_dram ? "INTERNAL_DRAM" : "PSRAM");
+        return false;
+    }
+
+    *out_arena_used = (uint32_t)interp.arena_used_bytes();
+    s_rtc_arena_used = *out_arena_used;
+    s_rtc_in_dram = in_dram ? 1U : 0U;
+    set_ckpt(5);
+    ESP_LOGI(TAG, "AllocateTensors OK: arena_used=%lu B (%s), bat dau Invoke()...",
+             (unsigned long)*out_arena_used, in_dram ? "INTERNAL_DRAM" : "PSRAM");
+
+    TfLiteTensor *input = interp.input(0);
+    TfLiteTensor *output = interp.output(0);
+    float in_scale = input->params.scale;
+    int in_zp = input->params.zero_point;
+
+    int8_t *in_data = input->data.int8;
+    for (int i = 0; i < PLATE_STRIP_SIZE; i++) {
+        float x_f = ((float)strip[i] / 255.0f) * 2.0f - 1.0f;
+        int q = (int)lroundf(x_f / in_scale + (float)in_zp);
+        if (q < -128) q = -128;
+        if (q > 127) q = 127;
+        in_data[i] = (int8_t)q;
+    }
+
+    set_ckpt(6);
+    if (interp.Invoke() != kTfLiteOk) {
+        ESP_LOGE(TAG, "TFLM Invoke() that bai");
+        return false;
+    }
+    set_ckpt(7);
+
+    ctc_greedy_decode_int8(
+        output->data.int8,
+        output->params.scale,
+        output->params.zero_point,
+        raw_plate,
+        raw_plate_sz,
+        raw_conf
+    );
+    return true;
+}
+
 static void ocr_worker_task(void *arg) {
     ocr_job_t *job = (ocr_job_t *)arg;
     ocr_result_t *out = job->out;
@@ -213,6 +287,7 @@ static void ocr_worker_task(void *arg) {
         return;
     }
 
+    set_ckpt(1);
     /* ---- Stage 1: JPEG -> Grayscale -> ROI -> 128x32 ---- */
     int64_t t1_start = esp_timer_get_time();
     uint8_t *gray = nullptr;
@@ -222,9 +297,11 @@ static void ocr_worker_task(void *arg) {
         vTaskDelete(nullptr);
         return;
     }
+    set_ckpt(2);
 
     plate_roi_t roi = {};
     plate_detect_roi_gray(gray, gw, gh, &roi);
+    set_ckpt(3);
     uint8_t *strip = (uint8_t *)heap_caps_malloc(PLATE_STRIP_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!strip) {
         free(gray);
@@ -235,12 +312,12 @@ static void ocr_worker_task(void *arg) {
     bool is2 = plate_crop_to_strip(gray, gw, gh, &roi, strip);
     free(gray);
     int64_t t1_end = esp_timer_get_time();
+    set_ckpt(4);
 
     out->roi = roi;
     out->is_two_line = is2;
     out->stage1_ms = (uint32_t)((t1_end - t1_start) / 1000LL);
     out->free_dram_before = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    out->arena_in_dram = s_arena_in_dram;
 
     /* ---- Stage 2: TFLite Micro Invoke tren Core 1 ---- */
     int64_t t2_start = esp_timer_get_time();
@@ -253,59 +330,51 @@ static void ocr_worker_task(void *arg) {
         return;
     }
 
-    tflite::MicroMutableOpResolver<7> resolver;
-    resolver.AddConv2D();
-    resolver.AddMaxPool2D();
-    resolver.AddPad();
-    resolver.AddReshape();
-    resolver.AddSoftmax();
-    resolver.AddQuantize();
-    resolver.AddDequantize();
-
-    tflite::MicroInterpreter interpreter(model, resolver, s_arena, s_arena_size);
-    if (interpreter.AllocateTensors() != kTfLiteOk) {
-        ESP_LOGE(TAG, "AllocateTensors() that bai (arena=%u B, %s)",
-                 (unsigned)s_arena_size, s_arena_in_dram ? "INTERNAL_DRAM" : "PSRAM");
-        free(strip);
-        xSemaphoreGive(job->done_sem);
-        vTaskDelete(nullptr);
-        return;
-    }
-
-    out->arena_used_bytes = (uint32_t)interpreter.arena_used_bytes();
-
-    TfLiteTensor *input = interpreter.input(0);
-    TfLiteTensor *output = interpreter.output(0);
-    float in_scale = input->params.scale;
-    int in_zp = input->params.zero_point;
-
-    int8_t *in_data = input->data.int8;
-    for (int i = 0; i < PLATE_STRIP_SIZE; i++) {
-        float x_f = ((float)strip[i] / 255.0f) * 2.0f - 1.0f;
-        int q = (int)lroundf(x_f / in_scale + (float)in_zp);
-        if (q < -128) q = -128;
-        if (q > 127) q = 127;
-        in_data[i] = (int8_t)q;
-    }
-    free(strip);
-
-    if (interpreter.Invoke() != kTfLiteOk) {
-        ESP_LOGE(TAG, "TFLM Invoke() that bai");
-        xSemaphoreGive(job->done_sem);
-        vTaskDelete(nullptr);
-        return;
+    static tflite::MicroMutableOpResolver<7> resolver;
+    static bool resolver_inited = false;
+    if (!resolver_inited) {
+        resolver.AddConv2D();
+        resolver.AddMaxPool2D();
+        resolver.AddPad();
+        resolver.AddReshape();
+        resolver.AddSoftmax();
+        resolver.AddQuantize();
+        resolver.AddDequantize();
+        resolver_inited = true;
     }
 
     char raw_plate[24] = {0};
     float raw_conf = 0.0f;
-    ctc_greedy_decode_int8(
-        output->data.int8,
-        output->params.scale,
-        output->params.zero_point,
-        raw_plate,
-        sizeof(raw_plate),
-        &raw_conf
+    uint32_t arena_used = 0;
+    bool active_in_dram = s_arena_in_dram;
+
+    bool tflm_ok = run_tflm_with_arena(
+        model, resolver, s_arena, s_arena_size, s_arena_in_dram,
+        strip, raw_plate, sizeof(raw_plate), &raw_conf, &arena_used
     );
+    if (!tflm_ok && s_arena_in_dram) {
+        uint8_t *temp_psram = (uint8_t *)heap_caps_aligned_alloc(
+            16, kFallbackPsramArena, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+        );
+        if (temp_psram) {
+            active_in_dram = false;
+            tflm_ok = run_tflm_with_arena(
+                model, resolver, temp_psram, kFallbackPsramArena, false,
+                strip, raw_plate, sizeof(raw_plate), &raw_conf, &arena_used
+            );
+            free(temp_psram);
+        }
+    }
+    free(strip);
+
+    if (!tflm_ok) {
+        xSemaphoreGive(job->done_sem);
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    out->arena_in_dram = active_in_dram;
+    out->arena_used_bytes = arena_used;
     plate_vn_postprocess(raw_plate, raw_conf, out->plate, sizeof(out->plate), &out->confidence);
 
     int64_t t2_end = esp_timer_get_time();
@@ -314,6 +383,7 @@ static void ocr_worker_task(void *arg) {
     out->free_dram_min = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     out->ok = true;
     job->result_ok = true;
+    set_ckpt(8);
 
     ESP_LOGI(TAG,
              "OCR[Core1]: plate='%s' (raw='%s') conf=%.3f | ROI=[%d,%d,%d,%d] (%s) | "
@@ -321,7 +391,7 @@ static void ocr_worker_task(void *arg) {
              out->plate, raw_plate, (double)out->confidence,
              roi.x0, roi.y0, roi.x1, roi.y1, is2 ? "2L" : "1L",
              (unsigned long)out->stage1_ms, (unsigned long)out->stage2_ms,
-             (unsigned long)out->arena_used_bytes, s_arena_in_dram ? "INTERNAL_DRAM" : "PSRAM",
+             (unsigned long)out->arena_used_bytes, active_in_dram ? "INTERNAL_DRAM" : "PSRAM",
              (unsigned long)out->free_dram_min);
 
     xSemaphoreGive(job->done_sem);
@@ -337,9 +407,9 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
     job.done_sem = xSemaphoreCreateBinary();
     if (!job.done_sem) return false;
 
-    /* Ghim worker task len Core 1 (prio 4, stack 10 KB) de khong chan Wi-Fi/httpd tren Core 0 */
+    /* Ghim worker task len Core 1 (prio 4, stack 16 KB) de khong chan Wi-Fi/httpd tren Core 0 */
     BaseType_t ok = xTaskCreatePinnedToCore(
-        ocr_worker_task, "ocr_core1", 10240, &job, 4, nullptr, 1
+        ocr_worker_task, "ocr_core1", 16384, &job, 4, nullptr, 1
     );
     if (ok != pdPASS) {
         vSemaphoreDelete(job.done_sem);
