@@ -11,6 +11,24 @@ là **mở rộng**, không phải sửa lỗi.
 
 ## 1. Model chưa biết tiếng Việt và chưa biết thiết bị thật
 
+> **Đã chốt hướng đổi schema (2026-12-12), đã thi hành xong (v4, 2026-12-13):**
+> bản thi hành ở
+> [`docs/p4-chatbot-schema-v3-SPEC.md`](../../docs/p4-chatbot-schema-v3-SPEC.md).
+> `gate_barrier` và `slot_light` bị **bỏ** — cái đầu vì nó cho phép mở cổng mà
+> không cần RFID + đối chiếu biển số, cái sau vì mạch không có phần cứng.
+> Thay bằng `chat_reply(kind)` với enum đóng 5 giá trị, toàn bộ tiếng Anh.
+> Schema còn 3 tool, prefix 171 → 95 token. Đo trên `gcp-runs/v4/parking.cact`:
+> **266/338 = 78.7%**, `find_car` 100%, `count_free_slots` 100%.
+>
+> **Train từ nay chạy trên Google Cloud** (§11 của SPEC v2), không dùng WSL nữa.
+> Xem mục 1b dưới đây.
+>
+> **Nợ còn lại của model — `refuse` chỉ 50.9% (56/110).** Đã đo xong và kết luận
+> **không sửa được** bằng dữ liệu lẫn bằng bias decode: logit margin giữa `call`
+> và `refuse` chồng lấn, đẩy ngưỡng τ cứu `refuse` thì mất 12.5 điểm
+> `count_free_slots`. Chi tiết và bảng Pareto: §9 của SPEC v3. Đây là **trần của
+> mô hình 45M**, không phải lỗi thi hành.
+
 **Vấn đề.** `models/needle2.cact` là model của Cactus Compute, huấn luyện cho một
 bộ tool giả định bằng tiếng Anh: `set_brightness(room, percent)` với 4 phòng
 `kitchen / living_room / bedroom / bathroom`. Tokenizer là BPE 8192 token, không có
@@ -34,6 +52,63 @@ và `tools/pc_check.py` (harness host) cho kết quả giống hệt board từn
 
 **Ước lượng:** ~3 tuần cho bản Hybrid (LLM → JSON intent → template), theo đúng
 đánh giá đã ghi trong `docs/p4-screen-diagnosis-2026-12-09.md` §6.
+
+---
+
+## 1b. Vòng train đã chuyển lên Google Cloud (2026-12-12)
+
+**Không còn là nợ — đã giải.** Trước đây train bằng `tools/train_wsl.sh` trên
+RTX 3050 4 GB trong WSL, và 4 GB VRAM gây `CUDA_ERROR_OUT_OF_MEMORY` trong
+reduction (phải siết `XLA_PYTHON_CLIENT_MEM_FRACTION=0.70` mới qua).
+
+Từ 2026-12-12 vòng train chạy trên một L4 24 GB ở GCP, dùng xong là xoá:
+
+```powershell
+cd D:\GitHub\cactus\training\smart-parking
+.\.venv\Scripts\python.exe tools\gcp_train.py --tag v1 --epochs 7
+```
+
+| Mục | Giá trị (đo 2026-12-12) |
+| :--- | :--- |
+| Project | `project-093e5405-4dae-491a-b2f`, billing đã bật |
+| GPU quota | `NVIDIA_L4_GPUS = 1` (A100 = 0) ⇒ **một máy một lúc** |
+| Máy | `g2-standard-4` + 1× L4 24 GB, SPOT, **`europe-west1-b`** |
+| Artifact | 87.8 MB (nặng nhất `checkpoints/needle2.pkl` 86.2 MB) |
+| Kết quả | `gcp-runs/<tag>/` — adapter + **`parking.cact`** build sẵn |
+| Một vòng | **≈11 phút**; `val 0.0016`, `.cact` 13,737,807 B, tag `0x05E12A83` |
+
+**Hai ràng buộc của môi trường, đều là org policy — không sửa được ở project:**
+
+1. `constraints/compute.vmExternalIpAccess = DENY` toàn organization ⇒ **không
+   VM nào được có external IP, kể cả IP tĩnh**. Vì vậy VM chạy `--no-address`;
+   internet qua **Cloud NAT**, SSH qua **IAP tunnel** (`iap.googleapis.com` đã
+   bật, `--tunnel-through-iap`).
+2. **L4 spot chỉ còn ở `europe-west1-b`.** `us-central1-a/b/c`, `us-east1-b`,
+   `us-west1-a` đều `stockout` khi đo.
+
+**Ba lỗi đã gặp thật và đã sửa trong script** (ghi lại để không đoán lại lần
+nữa):
+
+| Triệu chứng | Nguyên nhân thật | Sửa |
+| :--- | :--- | :--- |
+| `CalledProcessError: exit status 1` ở `instances create` | Không phải `--accelerator` xung đột, cũng không phải hết quota: **org policy chặn external IP** | `--no-address` + NAT + IAP |
+| `exit status 9` / "connection closed" giữa lúc cài driver | `apt-get install nvidia-driver-*` kết thúc bằng `systemctl restart systemd-logind`, giết session SSH đang chạy nó | cài bằng `nohup ... &` rồi poll `nvidia-smi` |
+| `nvidia-smi: couldn't communicate with the NVIDIA driver` | driver có nhưng **module chưa nạp** | `sudo modprobe nvidia` |
+
+Chi tiết đầy đủ, gồm bảng quota và lệnh tạo NAT: **§11 của
+[`docs/p4-chatbot-schema-v2-SPEC.md`](../../docs/p4-chatbot-schema-v2-SPEC.md)**.
+
+**Vẫn giữ `train_wsl.sh`** — đường dự phòng khi không có mạng hoặc không muốn
+tốn tiền. Không xoá.
+
+**Image: Ubuntu trần, tự cài driver.** `deeplearning-platform-release` không có
+family CUDA nào với tên dễ đoán (đã thử 12 tên, tất cả not found) nên dùng
+`ubuntu-os-cloud/ubuntu-2204-lts` và `train_gcp.sh` bước 0 cài
+`nvidia-driver-580-server` (đo được: `NVIDIA L4, 23034 MiB, 580.196.07`).
+
+**Đã chạy thật thành công 2026-12-12** (`--tag v1 --keep`): VM tạo qua org
+policy, driver cài qua bẫy systemd-logind, train 6 epoch, build `.cact`
+13.74 MB tag `0x05E12A83`. Kết quả ở `gcp-runs/v1/`.
 
 ---
 
