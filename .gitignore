@@ -96,6 +96,9 @@ Release/
 # D:\GitHub\needle2-esp32-p4\models (hoặc tải bằng tools/get_model.sh của
 # reference) trước khi flash — xem MODULE.md của project đó.
 *.cact
+# Dataset da domain-adapt (sinh tu `python edge_ai/scripts/adapt_dataset.py` trong ~14s)
+edge_ai/dataset_adapted/raw/
+edge_ai/dataset_adapted/ocr/
 
 # ==========================================
 # Python / Simulators / Tools

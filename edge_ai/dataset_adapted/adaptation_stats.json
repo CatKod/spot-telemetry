@@ -1,0 +1,26 @@
+{
+  "seed": 42,
+  "total_adapted": 6643,
+  "regime_counts": {
+    "normal_no_flash": 5317,
+    "low_light": 686,
+    "flash_on": 640
+  },
+  "adapted_all_medians": {
+    "mean": 60.06,
+    "std": 20.66,
+    "p5": 25.0,
+    "p50": 62.0,
+    "p95": 91.0,
+    "dyn": 66.0
+  },
+  "adapted_normal_medians": {
+    "mean": 60.16,
+    "std": 20.69,
+    "p5": 25.0,
+    "p50": 62.0,
+    "p95": 91.0,
+    "dyn": 66.3
+  },
+  "elapsed_sec": 13.75
+}
