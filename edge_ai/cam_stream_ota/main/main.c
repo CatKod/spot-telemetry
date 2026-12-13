@@ -17,12 +17,15 @@ void app_main(void) {
     /* Danh dau ban OTA hien tai hop le de bootloader khong rollback. */
     esp_ota_mark_app_valid_cancel_rollback();
 
+    /* Khoi tao Wi-Fi truoc camera de phy_init ghi Flash hieu chuan khong xung dot Camera DMA. */
+    char ip[20] = {0};
+    bool wifi_ok = wifi_mgr_start(ip, sizeof(ip));
+
     if (!cam_web_init_camera()) {
         ESP_LOGE(TAG, "Camera loi, kiem tra nguon 5V / cap OV2640");
     }
 
-    char ip[20] = {0};
-    if (wifi_mgr_start(ip, sizeof(ip))) {
+    if (wifi_ok) {
         if (cam_web_start_servers()) {
             ESP_LOGI(TAG, "Mo trinh duyet tai: http://%s/  (Stream: http://%s:81/stream)", ip, ip);
         }

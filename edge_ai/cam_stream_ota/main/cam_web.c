@@ -515,6 +515,8 @@ bool cam_web_start_servers(void) {
     web_cfg.stack_size = 8192;
     web_cfg.max_uri_handlers = 10;
     web_cfg.core_id = 0; /* Ghim Web/OTA chung Core 0 voi Wi-Fi/lwIP */
+    web_cfg.lru_purge_enable = true;
+    web_cfg.max_open_sockets = 5;
     web_cfg.recv_wait_timeout = 15;
     web_cfg.send_wait_timeout = 15;
 
@@ -544,6 +546,8 @@ bool cam_web_start_servers(void) {
     stream_cfg.ctrl_port = 32769;
     stream_cfg.stack_size = 6144;
     stream_cfg.core_id = 1; /* Ghim MJPEG Stream len Core 1 cung Camera DMA */
+    stream_cfg.lru_purge_enable = true;
+    stream_cfg.max_open_sockets = 2;
     stream_cfg.send_wait_timeout = 3;
     stream_cfg.recv_wait_timeout = 3;
 
