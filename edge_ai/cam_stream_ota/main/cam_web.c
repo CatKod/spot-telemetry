@@ -215,7 +215,8 @@ bool cam_web_init_camera(void) {
         .ledc_timer   = LEDC_TIMER_0,
         .ledc_channel = LEDC_CHANNEL_0,
         .pixel_format = PIXFORMAT_JPEG,
-        .frame_size   = DEFAULT_FRAME_SIZE,
+        /* Cap phat frame buffer trong PSRAM theo kich thuoc SVGA (96KB) de doi len VGA/HVGA runtime khong bi FB-OVF. */
+        .frame_size   = s_has_psram ? FRAMESIZE_SVGA : DEFAULT_FRAME_SIZE,
         .jpeg_quality = DEFAULT_JPEG_QUALITY,
         .fb_count     = s_has_psram ? 2 : 1,
         .fb_location  = s_has_psram ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM,
@@ -227,9 +228,15 @@ bool cam_web_init_camera(void) {
         ESP_LOGE(TAG, "esp_camera_init that bai: %s", esp_err_to_name(err));
         return false;
     }
-    ESP_LOGI(TAG, "Camera san sang: QVGA 320x240, quality=%d, XCLK=%dMHz, target=%d FPS, PSRAM=%s",
-             DEFAULT_JPEG_QUALITY, DEFAULT_XCLK_HZ / 1000000, s_target_fps,
-             s_has_psram ? "yes" : "no");
+    /* Mac dinh boot o QVGA cho muot; buffer PSRAM van du cho VGA. */
+    sensor_t *s = esp_camera_sensor_get();
+    if (s) {
+        s->set_framesize(s, DEFAULT_FRAME_SIZE);
+    }
+    s_cur_size = DEFAULT_FRAME_SIZE;
+    ESP_LOGI(TAG, "Camera san sang: boot QVGA (max buf=%s), quality=%d, XCLK=%dMHz, target=%d FPS, PSRAM=%s",
+             s_has_psram ? "SVGA" : "QVGA", DEFAULT_JPEG_QUALITY, DEFAULT_XCLK_HZ / 1000000,
+             s_target_fps, s_has_psram ? "yes" : "no");
     return true;
 }
 
@@ -516,7 +523,7 @@ bool cam_web_start_servers(void) {
     web_cfg.max_uri_handlers = 10;
     web_cfg.core_id = 0; /* Ghim Web/OTA chung Core 0 voi Wi-Fi/lwIP */
     web_cfg.lru_purge_enable = true;
-    web_cfg.max_open_sockets = 5;
+    web_cfg.max_open_sockets = 7;
     web_cfg.recv_wait_timeout = 15;
     web_cfg.send_wait_timeout = 15;
 
@@ -547,7 +554,7 @@ bool cam_web_start_servers(void) {
     stream_cfg.stack_size = 6144;
     stream_cfg.core_id = 1; /* Ghim MJPEG Stream len Core 1 cung Camera DMA */
     stream_cfg.lru_purge_enable = true;
-    stream_cfg.max_open_sockets = 2;
+    stream_cfg.max_open_sockets = 3;
     stream_cfg.send_wait_timeout = 3;
     stream_cfg.recv_wait_timeout = 3;
 
