@@ -1,0 +1,181 @@
+{
+  "architecture": "SpotLPR-V4b (128x32x1 Grayscale -> 32x38 CTC, Slim Pure Conv2D+MaxPool2D)",
+  "train_elapsed_sec": 415.8,
+  "fp32_best_val_plate_acc": 27.99,
+  "export": {
+    "tflite_bytes": 206360,
+    "tflite_kb": 201.5,
+    "pt_vs_keras_max_diff": 0.0,
+    "params": 186134,
+    "est_macs_m": 24.4
+  },
+  "benchmark": {
+    "val_exact_plate_acc": 28.14,
+    "val_char_acc": 75.18,
+    "real20_exact_count": 2,
+    "real20_exact_plate_acc": 10.0,
+    "real20_char_acc": 61.69,
+    "real20_details": [
+      {
+        "file": "29A2585.jpg",
+        "gt": "29A2585",
+        "pred": "29A25885",
+        "confidence": 0.9185,
+        "correct": false,
+        "flash_retry": false
+      },
+      {
+        "file": "29A60225.jpg",
+        "gt": "29A60225",
+        "pred": "29A60225",
+        "confidence": 0.9922,
+        "correct": true,
+        "flash_retry": false
+      },
+      {
+        "file": "29C66073.jpg",
+        "gt": "29C66073",
+        "pred": "63H001",
+        "confidence": 0.6472,
+        "correct": false,
+        "flash_retry": true
+      },
+      {
+        "file": "30A32867.jpg",
+        "gt": "30A32867",
+        "pred": "30E32867",
+        "confidence": 0.8489,
+        "correct": false,
+        "flash_retry": false
+      },
+      {
+        "file": "30A62539.jpg",
+        "gt": "30A62539",
+        "pred": "30E62539",
+        "confidence": 0.8828,
+        "correct": false,
+        "flash_retry": false
+      },
+      {
+        "file": "30E13028.jpg",
+        "gt": "30E13028",
+        "pred": "BM353620",
+        "confidence": 0.4314,
+        "correct": false,
+        "flash_retry": true
+      },
+      {
+        "file": "30E39814.jpg",
+        "gt": "30E39814",
+        "pred": "30E39814",
+        "confidence": 0.9032,
+        "correct": true,
+        "flash_retry": false
+      },
+      {
+        "file": "30F46564.jpg",
+        "gt": "30F46564",
+        "pred": "30E46564",
+        "confidence": 0.9335,
+        "correct": false,
+        "flash_retry": false
+      },
+      {
+        "file": "30F70179.jpg",
+        "gt": "30F70179",
+        "pred": "6H0055",
+        "confidence": 0.4143,
+        "correct": false,
+        "flash_retry": true
+      },
+      {
+        "file": "30F80651.jpg",
+        "gt": "30F80651",
+        "pred": "60E80651",
+        "confidence": 0.8431,
+        "correct": false,
+        "flash_retry": false
+      },
+      {
+        "file": "30F83605.jpg",
+        "gt": "30F83605",
+        "pred": "80L83605",
+        "confidence": 0.7472,
+        "correct": false,
+        "flash_retry": true
+      },
+      {
+        "file": "30F99844.jpg",
+        "gt": "30F99844",
+        "pred": "30A99844",
+        "confidence": 0.878,
+        "correct": false,
+        "flash_retry": false
+      },
+      {
+        "file": "30G43755.jpg",
+        "gt": "30G43755",
+        "pred": "6HC1125",
+        "confidence": 0.426,
+        "correct": false,
+        "flash_retry": true
+      },
+      {
+        "file": "30G58236.jpg",
+        "gt": "30G58236",
+        "pred": "8A75",
+        "confidence": 0.2016,
+        "correct": false,
+        "flash_retry": true
+      },
+      {
+        "file": "30M4253.jpg",
+        "gt": "30M4253",
+        "pred": "30L4253",
+        "confidence": 0.8045,
+        "correct": false,
+        "flash_retry": false
+      },
+      {
+        "file": "30V7921.jpg",
+        "gt": "30V7921",
+        "pred": "30H792121",
+        "confidence": 0.6613,
+        "correct": false,
+        "flash_retry": true
+      },
+      {
+        "file": "31F5724.jpg",
+        "gt": "31F5724",
+        "pred": "23A57241",
+        "confidence": 0.7489,
+        "correct": false,
+        "flash_retry": true
+      },
+      {
+        "file": "51A00530.jpg",
+        "gt": "51A00530",
+        "pred": "51H00530",
+        "confidence": 0.9042,
+        "correct": false,
+        "flash_retry": false
+      },
+      {
+        "file": "89A21762.jpg",
+        "gt": "89A21762",
+        "pred": "59H12767",
+        "confidence": 0.7891,
+        "correct": false,
+        "flash_retry": false
+      },
+      {
+        "file": "PC3268.jpg",
+        "gt": "PC3268",
+        "pred": "HC3266",
+        "confidence": 0.7672,
+        "correct": false,
+        "flash_retry": false
+      }
+    ]
+  }
+}

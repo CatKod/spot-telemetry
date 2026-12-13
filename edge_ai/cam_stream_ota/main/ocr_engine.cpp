@@ -8,6 +8,9 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "jpeg_decoder.h"
 
 #include "tensorflow/lite/micro/micro_interpreter.h"
@@ -16,18 +19,45 @@
 
 static const char *TAG = "ocr_engine";
 
-/* Model INT8 nhung trong Flash rodata qua CMake EMBED_FILES */
-extern const uint8_t _binary_spotlpr_tiny_int8_tflite_start[];
-extern const uint8_t _binary_spotlpr_tiny_int8_tflite_end[];
+/* Model SpotLPR-V4b INT8 (~201.5 KB) nhung trong Flash rodata */
+extern const uint8_t _binary_spotlpr_v4_int8_tflite_start[];
+extern const uint8_t _binary_spotlpr_v4_int8_tflite_end[];
 
-/* 37 ky tu (index 1..37) + index 0 = CTC blank -> 38 lop */
 static const char *kCharset = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static const int kNumClasses = 38;
 static const int kTimeSteps = 32;
 
-/* Arena: thu 128 KB trong DRAM noi truoc; neu DRAM bi phan manh thi dung 384 KB trong PSRAM (du cho esp-nn scratch) */
-static const size_t kArenaDramBytes  = 128 * 1024;
-static const size_t kArenaPsramBytes = 384 * 1024;
+/* Pre-allocated 96 KB Arena trong DRAM noi (cap phat truoc Wi-Fi & Camera) */
+static const size_t kPreallocDramArena = 96 * 1024;
+static const size_t kFallbackPsramArena = 256 * 1024;
+
+static uint8_t *s_arena = nullptr;
+static size_t s_arena_size = 0;
+static bool s_arena_in_dram = false;
+
+extern "C" void ocr_engine_prealloc_arena(void) {
+    if (s_arena) return;
+    size_t free_dram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+
+    if (largest >= kPreallocDramArena) {
+        s_arena = (uint8_t *)heap_caps_malloc(kPreallocDramArena, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (s_arena) {
+            s_arena_size = kPreallocDramArena;
+            s_arena_in_dram = true;
+            ESP_LOGI(TAG, "Pre-allocated %u KB Tensor Arena trong INTERNAL_DRAM (free_before=%u B, largest=%u B)",
+                     (unsigned)(s_arena_size / 1024), (unsigned)free_dram, (unsigned)largest);
+            return;
+        }
+    }
+    s_arena = (uint8_t *)heap_caps_malloc(kFallbackPsramArena, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_arena) {
+        s_arena_size = kFallbackPsramArena;
+        s_arena_in_dram = false;
+        ESP_LOGW(TAG, "Pre-alloc DRAM that bai (largest=%u B) -> fallback PSRAM %u KB",
+                 (unsigned)largest, (unsigned)(s_arena_size / 1024));
+    }
+}
 
 static bool decode_jpeg_to_gray_psram(
     const uint8_t *jpg_buf,
@@ -48,7 +78,6 @@ static bool decode_jpeg_to_gray_psram(
         return false;
     }
 
-    /* Neu anh >= VGA (640x480), giai ma scale 1/2 -> 320x240 cho nhanh & tiet kiem RAM */
     esp_jpeg_image_scale_t scale = (img_info.width >= 600) ? JPEG_IMAGE_SCALE_1_2 : JPEG_IMAGE_SCALE_0;
     int target_w = (scale == JPEG_IMAGE_SCALE_1_2) ? (img_info.width / 2) : img_info.width;
     int target_h = (scale == JPEG_IMAGE_SCALE_1_2) ? (img_info.height / 2) : img_info.height;
@@ -56,15 +85,9 @@ static bool decode_jpeg_to_gray_psram(
     size_t gray_len = (size_t)target_w * (size_t)target_h;
 
     uint8_t *rgb565 = (uint8_t *)heap_caps_malloc(rgb565_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!rgb565) {
-        rgb565 = (uint8_t *)malloc(rgb565_len);
-    }
     uint8_t *gray = (uint8_t *)heap_caps_malloc(gray_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!gray) {
-        gray = (uint8_t *)malloc(gray_len);
-    }
     if (!rgb565 || !gray) {
-        ESP_LOGE(TAG, "Thieu RAM giai ma JPEG (%u bytes)", (unsigned)rgb565_len);
+        ESP_LOGE(TAG, "Thieu PSRAM giai ma JPEG (%u bytes)", (unsigned)rgb565_len);
         free(rgb565);
         free(gray);
         return false;
@@ -79,9 +102,8 @@ static bool decode_jpeg_to_gray_psram(
     dec_cfg.out_scale = scale;
 
     esp_jpeg_image_output_t dec_out = {};
-    esp_err_t err = esp_jpeg_decode(&dec_cfg, &dec_out);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_jpeg_decode loi: %s", esp_err_to_name(err));
+    if (esp_jpeg_decode(&dec_cfg, &dec_out) != ESP_OK) {
+        ESP_LOGE(TAG, "esp_jpeg_decode that bai");
         free(rgb565);
         free(gray);
         return false;
@@ -94,7 +116,6 @@ static bool decode_jpeg_to_gray_psram(
         uint8_t r = (uint8_t)(((v >> 11) & 0x1F) << 3);
         uint8_t g = (uint8_t)(((v >> 5) & 0x3F) << 2);
         uint8_t b = (uint8_t)((v & 0x1F) << 3);
-        /* Chuyen xam ITU-R BT.601 */
         gray[i] = (uint8_t)((77U * r + 150U * g + 29U * b) >> 8);
     }
 
@@ -140,7 +161,6 @@ static void ctc_greedy_decode_int8(
                     char_cnt++;
                 }
                 if (pos + 1 < out_sz) {
-                    /* Index 1..36 la '0'-'9','A'-'Z'; index 37 la 'Đ' -> map 'D' ASCII */
                     out_raw[pos++] = (best_c <= 36) ? kCharset[best_c - 1] : 'D';
                 }
                 run_best = prob;
@@ -169,25 +189,48 @@ static void ctc_greedy_decode_int8(
     *out_conf = conf;
 }
 
-extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_result_t *out) {
-    if (!jpg_buf || jpg_len == 0 || !out) return false;
-    memset(out, 0, sizeof(*out));
+typedef struct {
+    const uint8_t *jpg_buf;
+    size_t jpg_len;
+    ocr_result_t *out;
+    SemaphoreHandle_t done_sem;
+    bool result_ok;
+} ocr_job_t;
 
-    /* ---- Stage 1: Giai ma JPEG -> Grayscale -> ROI -> Dai 128x32 ---- */
+static void ocr_worker_task(void *arg) {
+    ocr_job_t *job = (ocr_job_t *)arg;
+    ocr_result_t *out = job->out;
+    memset(out, 0, sizeof(*out));
+    job->result_ok = false;
+
+    if (!s_arena) {
+        ocr_engine_prealloc_arena();
+    }
+    if (!s_arena) {
+        ESP_LOGE(TAG, "Khong co Tensor Arena");
+        xSemaphoreGive(job->done_sem);
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    /* ---- Stage 1: JPEG -> Grayscale -> ROI -> 128x32 ---- */
     int64_t t1_start = esp_timer_get_time();
     uint8_t *gray = nullptr;
     int gw = 0, gh = 0;
-    if (!decode_jpeg_to_gray_psram(jpg_buf, jpg_len, &gray, &gw, &gh)) {
-        return false;
+    if (!decode_jpeg_to_gray_psram(job->jpg_buf, job->jpg_len, &gray, &gw, &gh)) {
+        xSemaphoreGive(job->done_sem);
+        vTaskDelete(nullptr);
+        return;
     }
 
     plate_roi_t roi = {};
     plate_detect_roi_gray(gray, gw, gh, &roi);
     uint8_t *strip = (uint8_t *)heap_caps_malloc(PLATE_STRIP_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!strip) strip = (uint8_t *)malloc(PLATE_STRIP_SIZE);
     if (!strip) {
         free(gray);
-        return false;
+        xSemaphoreGive(job->done_sem);
+        vTaskDelete(nullptr);
+        return;
     }
     bool is2 = plate_crop_to_strip(gray, gw, gh, &roi, strip);
     free(gray);
@@ -196,42 +239,18 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
     out->roi = roi;
     out->is_two_line = is2;
     out->stage1_ms = (uint32_t)((t1_end - t1_start) / 1000LL);
-
-    /* ---- Stage 2: Khoi tao TFLite Micro (uu tien DRAM noi, fallback PSRAM 384 KB) ---- */
     out->free_dram_before = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    size_t largest_dram = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    out->arena_in_dram = s_arena_in_dram;
 
-    uint8_t *arena = nullptr;
-    size_t arena_size = 0;
-    bool in_dram = false;
-    if (largest_dram >= kArenaDramBytes) {
-        arena = (uint8_t *)heap_caps_malloc(kArenaDramBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        if (arena) {
-            arena_size = kArenaDramBytes;
-            in_dram = true;
-        }
-    }
-    if (!arena) {
-        ESP_LOGW(TAG, "DRAM noi khong du khoi lien tuc %u B (largest=%u B) -> dung PSRAM %u B",
-                 (unsigned)kArenaDramBytes, (unsigned)largest_dram, (unsigned)kArenaPsramBytes);
-        arena = (uint8_t *)heap_caps_malloc(kArenaPsramBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        arena_size = kArenaPsramBytes;
-        in_dram = false;
-    }
-    if (!arena) {
-        ESP_LOGE(TAG, "Khong cap phat duoc Tensor Arena");
-        free(strip);
-        return false;
-    }
-    out->arena_in_dram = in_dram;
-
+    /* ---- Stage 2: TFLite Micro Invoke tren Core 1 ---- */
     int64_t t2_start = esp_timer_get_time();
-    const tflite::Model *model = tflite::GetModel(_binary_spotlpr_tiny_int8_tflite_start);
+    const tflite::Model *model = tflite::GetModel(_binary_spotlpr_v4_int8_tflite_start);
     if (model->version() != TFLITE_SCHEMA_VERSION) {
-        ESP_LOGE(TAG, "TFLite schema mismatch: %lu != %d", (unsigned long)model->version(), TFLITE_SCHEMA_VERSION);
-        free(arena);
+        ESP_LOGE(TAG, "TFLite schema mismatch");
         free(strip);
-        return false;
+        xSemaphoreGive(job->done_sem);
+        vTaskDelete(nullptr);
+        return;
     }
 
     tflite::MicroMutableOpResolver<7> resolver;
@@ -243,12 +262,14 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
     resolver.AddQuantize();
     resolver.AddDequantize();
 
-    tflite::MicroInterpreter interpreter(model, resolver, arena, arena_size);
+    tflite::MicroInterpreter interpreter(model, resolver, s_arena, s_arena_size);
     if (interpreter.AllocateTensors() != kTfLiteOk) {
-        ESP_LOGE(TAG, "AllocateTensors() that bai (arena=%u B)", (unsigned)arena_size);
-        free(arena);
+        ESP_LOGE(TAG, "AllocateTensors() that bai (arena=%u B, %s)",
+                 (unsigned)s_arena_size, s_arena_in_dram ? "INTERNAL_DRAM" : "PSRAM");
         free(strip);
-        return false;
+        xSemaphoreGive(job->done_sem);
+        vTaskDelete(nullptr);
+        return;
     }
 
     out->arena_used_bytes = (uint32_t)interpreter.arena_used_bytes();
@@ -270,8 +291,9 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
 
     if (interpreter.Invoke() != kTfLiteOk) {
         ESP_LOGE(TAG, "TFLM Invoke() that bai");
-        free(arena);
-        return false;
+        xSemaphoreGive(job->done_sem);
+        vTaskDelete(nullptr);
+        return;
     }
 
     char raw_plate[24] = {0};
@@ -288,17 +310,43 @@ extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_
 
     int64_t t2_end = esp_timer_get_time();
     out->stage2_ms = (uint32_t)((t2_end - t2_start) / 1000LL);
-    free(arena);
     out->free_dram_after = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    out->free_dram_min = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     out->ok = true;
+    job->result_ok = true;
 
     ESP_LOGI(TAG,
-             "OCR: plate='%s' (raw='%s') conf=%.3f | ROI=[%d,%d,%d,%d] (%s) | "
-             "stage1=%lu ms, stage2=%lu ms | free_dram_before=%lu B, arena_used=%lu B (%s)",
+             "OCR[Core1]: plate='%s' (raw='%s') conf=%.3f | ROI=[%d,%d,%d,%d] (%s) | "
+             "stage1=%lu ms, stage2=%lu ms | arena_used=%lu B (%s) | free_dram_min=%lu B",
              out->plate, raw_plate, (double)out->confidence,
              roi.x0, roi.y0, roi.x1, roi.y1, is2 ? "2L" : "1L",
              (unsigned long)out->stage1_ms, (unsigned long)out->stage2_ms,
-             (unsigned long)out->free_dram_before, (unsigned long)out->arena_used_bytes,
-             in_dram ? "INTERNAL_DRAM" : "PSRAM");
-    return true;
+             (unsigned long)out->arena_used_bytes, s_arena_in_dram ? "INTERNAL_DRAM" : "PSRAM",
+             (unsigned long)out->free_dram_min);
+
+    xSemaphoreGive(job->done_sem);
+    vTaskDelete(nullptr);
+}
+
+extern "C" bool ocr_engine_run_jpeg(const uint8_t *jpg_buf, size_t jpg_len, ocr_result_t *out) {
+    if (!jpg_buf || jpg_len == 0 || !out) return false;
+    ocr_job_t job = {};
+    job.jpg_buf = jpg_buf;
+    job.jpg_len = jpg_len;
+    job.out = out;
+    job.done_sem = xSemaphoreCreateBinary();
+    if (!job.done_sem) return false;
+
+    /* Ghim worker task len Core 1 (prio 4, stack 10 KB) de khong chan Wi-Fi/httpd tren Core 0 */
+    BaseType_t ok = xTaskCreatePinnedToCore(
+        ocr_worker_task, "ocr_core1", 10240, &job, 4, nullptr, 1
+    );
+    if (ok != pdPASS) {
+        vSemaphoreDelete(job.done_sem);
+        return false;
+    }
+
+    xSemaphoreTake(job.done_sem, pdMS_TO_TICKS(18000));
+    vSemaphoreDelete(job.done_sem);
+    return job.result_ok;
 }

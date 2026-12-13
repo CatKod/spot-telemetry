@@ -575,16 +575,16 @@ static esp_err_t ocr_handler(httpd_req_t *req) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OCR failed");
         return ESP_FAIL;
     }
-    char json[384];
+    char json[416];
     snprintf(json, sizeof(json),
              "{\"plate\":\"%s\",\"confidence\":%.4f,\"flash_used\":%s,"
              "\"roi\":[%d,%d,%d,%d],\"stage1_ms\":%lu,\"stage2_ms\":%lu,"
-             "\"arena_used_bytes\":%lu,\"arena_loc\":\"%s\",\"free_dram\":%lu}",
+             "\"arena_used_bytes\":%lu,\"arena_loc\":\"%s\",\"free_dram\":%lu,\"free_dram_min\":%lu}",
              res.plate, (double)res.confidence, res.flash_used ? "true" : "false",
              res.roi.x0, res.roi.y0, res.roi.x1, res.roi.y1,
              (unsigned long)res.stage1_ms, (unsigned long)res.stage2_ms,
-             (unsigned long)res.arena_used_bytes, res.arena_in_dram ? "dram" : "psram",
-             (unsigned long)res.free_dram_after);
+             (unsigned long)res.arena_used_bytes, res.arena_in_dram ? "INTERNAL_DRAM" : "PSRAM",
+             (unsigned long)res.free_dram_after, (unsigned long)res.free_dram_min);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     return httpd_resp_sendstr(req, json);
