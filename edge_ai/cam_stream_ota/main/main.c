@@ -1,0 +1,31 @@
+#include <stdio.h>
+
+#include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "cam_web.h"
+#include "wifi_mgr.h"
+
+static const char *TAG = "main";
+
+void app_main(void) {
+    /* Danh dau ban OTA hien tai hop le de bootloader khong rollback. */
+    esp_ota_mark_app_valid_cancel_rollback();
+
+    if (!cam_web_init_camera()) {
+        ESP_LOGE(TAG, "Camera loi, kiem tra nguon 5V / cap OV2640");
+    }
+
+    char ip[20] = {0};
+    if (wifi_mgr_start(ip, sizeof(ip))) {
+        if (cam_web_start_servers()) {
+            ESP_LOGI(TAG, "Mo trinh duyet tai: http://%s/  (Stream: http://%s:81/stream)", ip, ip);
+        }
+    }
+
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(10000));
+    }
+}

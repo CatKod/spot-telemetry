@@ -1,0 +1,22 @@
+menu "Edge AI ESP32-CAM Stream & OTA"
+
+    config EDGE_CAM_WIFI_SSID
+        string "Wi-Fi SSID (STA mode, de trong de chay SoftAP)"
+        default ""
+        help
+            Nhap ten Wi-Fi router de ket noi cung mang LAN voi may tinh.
+            Neu de trong hoac ket noi that bai, CAM se tu phat SoftAP.
+
+    config EDGE_CAM_WIFI_PASS
+        string "Wi-Fi Password (STA mode)"
+        default ""
+
+    config EDGE_CAM_AP_SSID
+        string "Fallback SoftAP SSID"
+        default "ESP32-CAM-EDGE"
+
+    config EDGE_CAM_AP_PASS
+        string "Fallback SoftAP Password (toi thieu 8 ky tu)"
+        default "12345678"
+
+endmenu
