@@ -39,6 +39,8 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 
+#include "cam_boot_stage.h"
+
 #include "cam_wifi.h"
 
 static const char *TAG = "cam_web";
@@ -52,6 +54,8 @@ static uint32_t s_frames_sent = 0;
 static uint32_t s_drop_count = 0;
 static float s_fps_actual = 0.0f;
 static volatile bool s_ota_in_progress = false;
+/** True khi server port 80 (web + OTA) da len. main.c dung de xac nhan OTA. */
+static volatile bool s_web_started = false;
 static volatile bool s_ocr_in_progress = false;
 
 /* ---- Ring-buffer log de debug online ----------------------------------- */
@@ -95,6 +99,8 @@ void cam_web_init_log_hook(void) {
 }
 
 bool cam_web_ota_in_progress(void) { return s_ota_in_progress; }
+
+bool cam_web_started(void) { return s_web_started; }
 
 /* ---- Embedded Web UI --------------------------------------------------- */
 static const char INDEX_HTML[] =
@@ -280,8 +286,34 @@ static esp_err_t config_handler(httpd_req_t *req) {
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
-static esp_err_t health_handler(httpd_req_t *req) {
-    cam_health_t h;
+/**
+ * Trang thai OTA cua partition dang chay, doc truc tiep tu esp_ota:
+ *   "valid"          — ban da duoc xac nhan (hoac nap tay qua esptool)
+ *   "pending_verify" — vua OTA, bootloader dang cho xac nhan
+ *   "invalid"/"aborted"/"undefined" — slot khong dung duoc
+ * Dua vao `/health` de kiem chung bang HTTP thay vi phai doc UART.
+ */
+static const char *ota_state_name(void) {
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    if (running == NULL) {
+        return "no_partition";
+    }
+    esp_ota_img_states_t st;
+    if (esp_ota_get_state_partition(running, &st) != ESP_OK) {
+        return "unknown";
+    }
+    switch (st) {
+        case ESP_OTA_IMG_VALID: return "valid";
+        case ESP_OTA_IMG_PENDING_VERIFY: return "pending_verify";
+        case ESP_OTA_IMG_INVALID: return "invalid";
+        case ESP_OTA_IMG_ABORTED: return "aborted";
+        case ESP_OTA_IMG_NEW: return "new";
+        case ESP_OTA_IMG_UNDEFINED: return "undefined";
+        default: return "other";
+    }
+}
+
+static esp_err_t health_handler(httpd_req_t *req) {    cam_health_t h;
     memset(&h, 0, sizeof(h));
     h.reset_reason = (cam_reset_reason_t)esp_reset_reason();
 #if CONFIG_SPIRAM
@@ -304,7 +336,8 @@ static esp_err_t health_handler(httpd_req_t *req) {
         "{\"uptime_sec\":%lu,\"rssi\":%d,\"free_heap\":%lu,\"min_free_heap\":%lu,"
         "\"free_psram\":%lu,\"target_fps\":%d,\"fps_actual\":%.2f,"
         "\"frames_sent\":%lu,\"drop_count\":%lu,\"wifi_channel\":%u,\"wifi_mode\":\"%s\","
-        "\"ocr_engine\":\"spotlpr_v3_int8\",\"ota_in_progress\":%s,"
+        "\"ocr_engine\":\"spotlpr_v3_int8\",\"ota_in_progress\":%s,\"ota_state\":\"%s\","
+        "\"boot_stage\":%lu,\"prev_boot_stage\":%lu,"
         "\"verdict\":\"%s\",\"reset\":\"%s\",\"brownout_count\":%u,\"psram\":\"%s\"}",
         (unsigned long)h.uptime_sec, (int)cam_wifi_rssi(), (unsigned long)h.free_heap,
         (unsigned long)h.min_free_heap, (unsigned long)h.psram_free_bytes, s_target_fps,
@@ -313,7 +346,9 @@ static esp_err_t health_handler(httpd_req_t *req) {
         cam_wifi_mode() == CAM_WIFI_MODE_STA       ? "sta"
         : cam_wifi_mode() == CAM_WIFI_MODE_APSTA   ? "apsta"
                                                    : "none",
-        s_ota_in_progress ? "true" : "false", cam_health_verdict(&h),
+        s_ota_in_progress ? "true" : "false", ota_state_name(),
+        (unsigned long)cam_boot_stage_read(), (unsigned long)cam_boot_stage_prev(),
+        cam_health_verdict(&h),
         cam_reset_reason_name(h.reset_reason), (unsigned)h.brownout_count,
         h.psram_state == CAM_PSRAM_PRESENT ? "present"
         : h.psram_state == CAM_PSRAM_ABSENT ? "absent"
@@ -562,6 +597,7 @@ bool cam_web_start_servers(void) {
         ESP_LOGE(TAG, "khong mo duoc web server port 80");
         return false;
     }
+    s_web_started = true;
 
     static const httpd_uri_t uris[] = {
         {.uri = "/", .method = HTTP_GET, .handler = index_handler, .user_ctx = NULL},

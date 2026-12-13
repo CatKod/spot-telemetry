@@ -43,6 +43,9 @@ bool cam_web_start_servers(void);
 /** True neu dang trong qua trinh nhan OTA (stream/OCR phai nhuong). */
 bool cam_web_ota_in_progress(void);
 
+/** True khi HTTP server port 80 (web + OTA) da len thanh cong. */
+bool cam_web_started(void);
+
 #ifdef __cplusplus
 }
 #endif

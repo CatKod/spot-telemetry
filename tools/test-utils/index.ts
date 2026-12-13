@@ -203,20 +203,57 @@ export async function startTestSupabase(): Promise<TestSupabase> {
 
       if (req.method === 'POST') {
         const incoming = (Array.isArray(body) ? body : [body]) as Row[];
-        const rows = incoming.map((row) => {
-          eventCounter += 1;
-          const id = String(row.id ?? `gen-${eventCounter}`);
-          return { id, ...row };
-        });
+
+        /*
+         * PostgREST upsert: `Prefer: resolution=merge-duplicates` +
+         * `?on_conflict=<col>` nghia la dong trung khoa duoc CAP NHAT, khong
+         * phai them dong moi. Ban truoc bo qua ca hai, nen `upsert` cua bridge
+         * (dung `onConflict: 'slot_number'`) sinh ra 20 dong parking_slots thay
+         * vi 10 — mot loi cua mock, nhung no lam moi assertion ve trang thai o
+         * do sai theo, va mot test do khong con chung minh duoc gi.
+         */
+        const onConflict = new URL(req.url ?? '/', 'http://x').searchParams.get('on_conflict');
+        const mergeDuplicates =
+          typeof req.headers.prefer === 'string' &&
+          req.headers.prefer.includes('resolution=merge-duplicates');
+
+        const keyOf = (row: Row): string | null => {
+          if (onConflict) {
+            const cols = onConflict.split(',').map((c) => c.trim());
+            if (cols.every((c) => row[c] !== undefined)) {
+              return cols.map((c) => String(row[c])).join('\u0000');
+            }
+            return null;
+          }
+          return row.id !== undefined ? String(row.id) : null;
+        };
+
         const existing = tables.get(table) ?? [];
-        tables.set(table, [...existing, ...rows]);
+        const out: Row[] = [];
+
+        for (const raw of incoming) {
+          eventCounter += 1;
+          const row = { id: raw.id ?? `gen-${eventCounter}`, ...raw } as Row;
+          const key = mergeDuplicates ? keyOf(row) : null;
+          const idx = key === null ? -1 : existing.findIndex((e) => keyOf(e) === key);
+
+          if (idx >= 0) {
+            existing[idx] = { ...existing[idx], ...row };
+            out.push(existing[idx]);
+          } else {
+            existing.push(row);
+            out.push(row);
+          }
+        }
+        tables.set(table, existing);
+
         if (wantsObject) {
           res.writeHead(201, { 'content-type': 'application/json' });
-          res.end(JSON.stringify(rows[0] ?? null));
+          res.end(JSON.stringify(out[0] ?? null));
           return;
         }
         res.writeHead(201, { 'content-type': 'application/json' });
-        res.end(JSON.stringify(wantsRows ? rows : []));
+        res.end(JSON.stringify(wantsRows ? out : []));
         return;
       }
 

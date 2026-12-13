@@ -14,6 +14,7 @@ idf_component_register(
         "app_cam.c"
         "cam_core.c"
         "cam_health.c"
+        "cam_boot_stage.c"
         "cam_link.c"
         "cam_port_capture.c"
         "cam_port_ocr.c"

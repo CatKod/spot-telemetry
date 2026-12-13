@@ -15,10 +15,12 @@
     "mobile": "pnpm --filter @spot-telemetry/mobile start",
     "uart:mock": "python tools/uart-mock/uart_mock.py --all-pairs --scenario normal",
     "test:firmware": "node tools/test-firmware.mjs",
+    "test:integration": "node tools/integration-flow.mjs",
+    "cam:check": "node tools/cam-ota-check.mjs",
     "contracts:validate": "node tools/validate-contracts.mjs",
     "contracts:verify-sql": "node tools/contracts/verify-sql.mjs",
     "contracts:check": "pnpm contracts:validate && pnpm contracts:verify-sql",
-    "check": "pnpm typecheck && pnpm test && pnpm contracts:check"
+    "check": "pnpm typecheck && pnpm test && pnpm contracts:check && pnpm test:integration"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.14",
