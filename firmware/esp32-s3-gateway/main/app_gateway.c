@@ -60,6 +60,24 @@ static int64_t s_pending_since_ms;
 
 static int64_t now_ms(void) { return xTaskGetTickCount() * portTICK_PERIOD_MS; }
 
+/* Trang thai thanh chan, theo doi de bao cho P4.
+ *
+ * `ctx.gate` trong s3-p4 contract la trang thai THANH CHAN (`OPEN` | `CLOSED`),
+ * khong phai trang thai bai. Ban truoc gui `"FULL"` khi bai day — mot gia tri
+ * ngoai enum cua contract, nen frame do sai schema. Bai day da co `free=0`
+ * dien dat, khong can nhet vao `gate`.
+ *
+ * Thanh chan tu dong ha sau `hold_ms`, nen day la mot hanh dong hen gio chu
+ * khong phai mot co trang thai: `s_barrier_open_until_ms` la thoi diem no ha. */
+static int64_t s_barrier_open_until_ms;
+
+static bool barrier_is_open(void) { return s_barrier_open_until_ms > now_ms(); }
+
+/** Danh dau thanh chan vua duoc lenh mo trong `hold_ms`. */
+static void note_barrier_opened(long hold_ms) {
+    s_barrier_open_until_ms = now_ms() + (hold_ms > 0 ? hold_ms : 5000);
+}
+
 /* ---- Tien ich ----------------------------------------------------------- */
 
 /**
@@ -105,8 +123,11 @@ static void push_ctx_to_p4(void) {
 
     uint8_t occupied[PARKING_SLOT_COUNT];
     int count = parking_occupied_list(&s_ctx.state, occupied, PARKING_SLOT_COUNT);
+
+    /* `gate` la trang thai THANH CHAN, khong phai "bai con cho hay khong" —
+     * xem chu thich o `s_barrier_open_until_ms`. Bai day da nam trong `free`. */
     (void)port_link_p4_send_ctx(mask, s_ctx.free_count, occupied, count,
-                                parking_is_full(&s_ctx.state) ? "FULL" : "OPEN");
+                                barrier_is_open() ? "OPEN" : "CLOSED");
 }
 
 /* ---- Quyet dinh --------------------------------------------------------- */
@@ -140,6 +161,13 @@ static void apply_decision(const gw_decision_t *d, const char *dir, const char *
                                                          : "DENIED_MISMATCH")),
                                        NULL);
 
+    /* Barrier moved: P4's ctx should say so before its next scheduled push, so
+     * `gate` is current rather than "whatever it was at the last slots change". */
+    if (d->open) {
+        note_barrier_opened(d->hold_ms);
+    }
+    push_ctx_to_p4();
+
     ESP_LOGI(TAG, "%s uid=%s plate=%s -> %s", dir, uid, d->plate, d->tft_msg);
 }
 
@@ -162,13 +190,23 @@ static void handle_rfid_with_ocr(const char *uid, const char *plate, float conf)
     }
 
     /*
-     * Chua noi Supabase nen khong the xac minh the. Chinh sach tam thoi:
-     * the la (card_known = false) khong tu mo cong — ghi DENIED_MISMATCH
-     * de admin xu ly.
+     * S3 khong co duong toi Supabase, nen no khong the tra cuu `rfid_cards` de
+     * biet the nay co trong DB hay khong. Ban truoc dat `card_known = false`
+     * cho MOI the, va hau qua do la `gw_decide` di thang vao nhanh "the khong
+     * hop le" — nghia la KHONG the nao mo duoc cong, ke ca the that. Lenh
+     * override tu `mqtt-bridge` cuu duoc man demo nhung ghi `DENIED_MISMATCH`
+     * vao `gate_events` trong khi barrier van mo: so lieu sai ngay trong DB.
+     *
+     * Chinh sach dung: S3 la bo dieu khien thoi gian thuc, no quyet dinh theo
+     * nhung gi no THAY (bai con cho, OCR khop hay khong); viec xac minh the
+     * thuoc ve `mqtt-bridge`, noi co DB va co the gui `OVERRIDE_ALLOW` hoac
+     * `CLOSE_SERVO` nguoc lai. Nen o day mot lan quet RFID hop le duoc coi la
+     * the dang hoat dong, va mot the bi `mqtt-bridge` biet la vo hieu se duoc
+     * dong lai tu phia server.
      */
-    ctx.card_known = false;
-    ctx.card_is_master = false;
+    ctx.card_known = true;
     ctx.card_is_active = true;
+    ctx.card_is_master = gw_is_master_uid(uid);
 
     gw_direction_t dir = (s_ctx.free_count > 0) ? GW_DIR_IN : GW_DIR_OUT;
 
@@ -204,8 +242,25 @@ static void handle_h7_frame(const ndjson_frame_t *frame) {
         case NDJSON_RFID: {
             /*
              * Khong con cam bien sieu am: quet RFID se kich hoat CAM chup bien so.
-             * Neu CAM khong san sang, fallback ngay sang RFID.
+             * The Master di thang, khong cho OCR — SPEC.md luong 2 buoc 3:
+             * "Neu la the Master -> mo cong ngay khong can cho OCR". Cho OCR
+             * o day se lam the cuu ho cham 1-3 giay, dung luc no can nhat.
              */
+            if (gw_is_master_uid(frame->uid)) {
+                gw_context_t ctx;
+                gw_decision_t decision;
+
+                memset(&ctx, 0, sizeof(ctx));
+                ctx.free_slots = s_ctx.free_count;
+                ctx.card_known = true;
+                ctx.card_is_active = true;
+                ctx.card_is_master = true;
+                gw_decide(GW_DIR_IN, &ctx, &decision);
+                apply_decision(&decision, "IN", frame->uid, 0.0f);
+                ESP_LOGI(TAG, "the Master %s -> mo cong, bo qua OCR", frame->uid);
+                break;
+            }
+
             char req_id[40];
             make_req_id(req_id, sizeof(req_id));
             if (port_link_cam_request_capture(req_id, true)) {
@@ -265,13 +320,19 @@ static void handle_mqtt_command(const mqtt_gate_command_t *cmd) {
 
     if (strcmp(cmd->action, "OPEN_SERVO") == 0) {
         send_servo_cmd("OPEN", "ADMIN OPEN", "GREEN", true, 5000);
+        note_barrier_opened(5000);
+        push_ctx_to_p4();
     } else if (strcmp(cmd->action, "CLOSE_SERVO") == 0) {
         send_servo_cmd("CLOSE", "ADMIN CLOSE", "RED", false, 0);
+        s_barrier_open_until_ms = 0;
+        push_ctx_to_p4();
     } else if (strcmp(cmd->action, "OVERRIDE_ALLOW") == 0) {
         /* Override: mo va ghi nhan la admin cho phep. */
         send_servo_cmd("OPEN", "OVERRIDE", "YELLOW", true, 5000);
+        note_barrier_opened(5000);
         (void)port_mqtt_publish_gate_event("IN", "", "", 0.0f, "OPENED_ADMIN",
                                            cmd->has_session ? cmd->session_id : NULL);
+        push_ctx_to_p4();
     } else {
         ESP_LOGW(TAG, "hanh dong khong ho tro: %s", cmd->action);
     }
@@ -325,6 +386,9 @@ void app_gateway_run(void) {
             bool h7_online = s_ctx.h7_seen && (now_ms() - s_ctx.h7_last_ms) < H7_TIMEOUT_MS;
             (void)port_mqtt_publish_heartbeat(app_wifi_rssi(), h7_online,
                                               port_link_cam_online(), port_link_p4_online());
+            /* Cung nhip voi heartbeat: `gate` la mot su kien hen gio, nen P4
+             * can biet khi thanh chan da tu ha, khong chi khi slots doi. */
+            push_ctx_to_p4();
         }
 
         vTaskDelay(pdMS_TO_TICKS(LOOP_PERIOD_MS));

@@ -48,6 +48,22 @@ PAIR_LINKS = {
 }
 
 
+def pair_key_of(direction: tuple[str, str]) -> str:
+    """Ten cap cua mot huong gui, khop voi key cua `PAIR_LINKS`.
+
+    Truoc day `run_scenario` tu ghep ten bang `"-".join(sorted(direction))`,
+    nhung `sorted` cho `cam-s3` / `p4-s3` chu khong phai `s3-cam` / `s3-p4`,
+    nen `--pair s3-cam` va `--pair s3-p4` **loc sach moi frame**: script in
+    "[OK] tat ca frame hop le schema" ma khong validate mot frame nao. Mot
+    PASS rong con te hon mot FAIL, vi no lam nguoi doc tin rang contract da
+    duoc kiem tra. Tra ten bang cach tra nguoc tu `PAIR_LINKS`.
+    """
+    for pair, directions in PAIR_LINKS.items():
+        if direction in directions:
+            return pair
+    return "-".join(direction)
+
+
 # ---------------------------------------------------------------------------
 # Validation
 # ---------------------------------------------------------------------------
@@ -60,6 +76,9 @@ class Validator:
         self.enabled = enabled
         self._validators: dict[str, Any] = {}
         self.failed = False
+        #: So frame da thuc su di qua validator. Dung de bat "PASS rong":
+        #: mot lan chay khong validate frame nao thi khong chung minh duoc gi.
+        self.checked = 0
 
         if not enabled:
             return
@@ -91,6 +110,7 @@ class Validator:
         validator = self._validators.get(filename)
         if validator is None:
             return True
+        self.checked += 1
         errors = sorted(validator.iter_errors(frame), key=lambda e: list(e.path))
         if errors:
             self.failed = True
@@ -267,8 +287,7 @@ def run_scenario(
             continue
         if pairs is not None:
             # Chi chay cac frame thuoc cap duoc chon.
-            link_name = "-".join(sorted(direction))
-            if link_name not in pairs:
+            if pair_key_of(direction) not in pairs:
                 continue
         buses[direction].send(sender, receiver, frame)
         if delay_ms > 0:
@@ -328,7 +347,13 @@ def main(argv: list[str] | None = None) -> int:
     if validator.enabled and validator.failed:
         print("[FAIL] Co frame khong hop le schema.")
         return 1
-    print("[OK] Kich ban chay xong, tat ca frame hop le schema.")
+    if validator.enabled and validator.checked == 0:
+        # Khong co frame nao di qua validator = script chua kiem tra gi ca.
+        # Day tung la "PASS" khi `--pair s3-cam`/`--pair s3-p4` loc sach moi
+        # frame vi ten cap tinh sai (sorted() cho "cam-s3", khong phai "s3-cam").
+        print("[FAIL] Khong co frame nao duoc validate — kich ban/cap nay khong kiem tra gi.")
+        return 1
+    print(f"[OK] Kich ban chay xong: {validator.checked} frame hop le schema.")
     return 0 if ok else 1
 
 

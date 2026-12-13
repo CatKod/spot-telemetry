@@ -115,6 +115,36 @@ bool gw_plate_fuzzy_match(const char *a, const char *b, int max_distance) {
 /* Quyet dinh                                                             */
 /* --------------------------------------------------------------------- */
 
+/** The Master, theo `contracts/uart-protocol/README.md` muc 4.3. */
+#define GW_MASTER_UID "MASTER001"
+
+bool gw_is_master_uid(const char *uid) {
+    size_t i;
+
+    if (uid == NULL) {
+        return false;
+    }
+    /* So sanh khong phan biet hoa thuong, va bo qua ky tu khong phai chu/so
+     * (dau '-' hoac khoang trang do terminal chen vao). */
+    {
+        char norm[16];
+        size_t n = 0;
+
+        for (i = 0; uid[i] != '\0' && n + 1 < sizeof(norm); i++) {
+            char c = uid[i];
+
+            if (c >= 'a' && c <= 'z') {
+                c = (char)(c - 'a' + 'A');
+            }
+            if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+                norm[n++] = c;
+            }
+        }
+        norm[n] = '\0';
+        return strcmp(norm, GW_MASTER_UID) == 0;
+    }
+}
+
 static void decision_reset(gw_decision_t *out) {
     memset(out, 0, sizeof(*out));
     out->gate = GW_GATE_CLOSED;

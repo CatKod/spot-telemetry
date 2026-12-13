@@ -233,11 +233,27 @@ static void test_mqtt_payload(void) {
     CHECK(strstr(payload, "\"slot\":10") != NULL, "payload co slot 10");
 }
 
+static void test_master_uid(void) {
+    printf("gw_is_master_uid:\n");
+    CHECK(gw_is_master_uid("MASTER001"), "MASTER001 -> master");
+    CHECK(gw_is_master_uid("master001"), "khong phan biet hoa thuong");
+    CHECK(gw_is_master_uid("Master001"), "hoa thuong lan lon");
+    CHECK(gw_is_master_uid("MASTER-001"), "dau '-' bi bo qua");
+    CHECK(gw_is_master_uid(" MASTER001 "), "khoang trang bi bo qua");
+    CHECK(!gw_is_master_uid("MASTER002"), "the thuong khac ma -> khong master");
+    CHECK(!gw_is_master_uid("A1B2C3D4"), "UID hex -> khong master");
+    CHECK(!gw_is_master_uid(""), "rong -> khong master");
+    CHECK(!gw_is_master_uid(NULL), "NULL -> khong master");
+    /* Mot UID hex that khong bao gio chua 'M', nen khong the nham. */
+    CHECK(!gw_is_master_uid("DEADBEEF"), "hex toan chu -> khong master");
+}
+
 int main(void) {
     printf("=== firmware/esp32-s3-gateway core tests ===\n\n");
     test_normalize_plate();
     test_levenshtein();
     test_fuzzy_match();
+    test_master_uid();
     test_decide_in();
     test_decide_out();
     test_build_cmd();

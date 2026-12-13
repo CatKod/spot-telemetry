@@ -96,6 +96,20 @@ int gw_levenshtein(const char *a, const char *b);
 bool gw_plate_fuzzy_match(const char *a, const char *b, int max_distance);
 
 /**
+ * True neu `uid` la the Master.
+ *
+ * Contract `contracts/uart-protocol/README.md` muc 4.3 chot the Master la
+ * `MASTER001`. Ham la so sanh chuoi chu khong phai "khac hex nen la master":
+ * UID RC522 that su la hex, va mot UID thuong khong bao gio chua 'M'.
+ *
+ * Chuan hoa: so sanh khong phan biet hoa thuong, va so sanh ca dang khong co
+ * `MASTER00` — mot so dau doc RFID chi tra 4 byte hex, nhung khi the duoc nap
+ * bang chuoi ASCII thi `rc522` doc ra dung chu. `MASTER001` luu o the la ASCII
+ * nen day la dang that su xuat hien.
+ */
+bool gw_is_master_uid(const char *uid);
+
+/**
  * Quyet dinh mo/deny cong.
  *
  * Thu tu uu tien:
