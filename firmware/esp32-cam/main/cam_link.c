@@ -8,28 +8,35 @@
  * Chan UART1 theo docs/pinout-diagram.md muc 2.3:
  *   CAM GPIO14 (TX) -> S3 GPIO18 (RX)
  *   CAM GPIO15 (RX) <- S3 GPIO17 (TX)
+ *
+ * VI SAO KHONG TU KHOI TAO WI-FI O DAY:
+ *   `cam_wifi.c` la nguoi duy nhat quan ly radio: no lo `esp_netif_init`,
+ *   `esp_wifi_init`, `esp_wifi_set_mode`. File nay chi DOC kenh hien tai (de
+ *   ESP-NOW cung kenh voi AP cua S3) va dang ky ESP-NOW. Goi `esp_wifi_init`
+ *   lan thu hai se tra `ESP_ERR_INVALID_STATE` va ESP-NOW chet im lang.
  */
 
 #include "cam_link.h"
 
 #include <string.h>
 
+#include "cam_wifi.h"
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
-#include "esp_netif.h"
 #include "esp_now.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "cam_link";
 
-#define CAM_LINK_TX GPIO_NUM_15
-#define CAM_LINK_RX GPIO_NUM_14
+#define CAM_LINK_TX GPIO_NUM_14
+#define CAM_LINK_RX GPIO_NUM_15
 #define CAM_LINK_UART UART_NUM_1
 #define CAM_LINK_BAUD 115200
 #define CAM_LINK_RX_BUF 1024
@@ -40,7 +47,6 @@ static const char *TAG = "cam_link";
 static QueueHandle_t s_lines;
 static bool s_uart_ready;
 static bool s_espnow_ready;
-static bool s_wifi_ready;
 
 static uint8_t s_peer[6];
 static bool s_has_peer;
@@ -56,12 +62,12 @@ static void uart_rx_task(void *arg) {
     bool overflow = false;
 
     for (;;) {
-        int n = uart_read_bytes(CAM_LINK_UART, buf, sizeof(buf), pdMS_TO_TICKS(100));
+        const int n = uart_read_bytes(CAM_LINK_UART, buf, sizeof(buf), pdMS_TO_TICKS(100));
         if (n <= 0) {
             continue;
         }
         for (int i = 0; i < n; i++) {
-            char c = (char)buf[i];
+            const char c = (char)buf[i];
             if (c == '\n' || c == '\r') {
                 if (!overflow && line_len > 0) {
                     line[line_len] = '\0';
@@ -111,7 +117,8 @@ static bool uart_start(void) {
         ESP_LOGE(TAG, "khong tao duoc task UART");
         return false;
     }
-    ESP_LOGI(TAG, "UART1 TX=%d RX=%d @%d", (int)CAM_LINK_TX, (int)CAM_LINK_RX, CAM_LINK_BAUD);
+    ESP_LOGI(TAG, "UART1 TX=GPIO%d RX=GPIO%d @%d", (int)CAM_LINK_TX, (int)CAM_LINK_RX,
+             CAM_LINK_BAUD);
     return true;
 }
 
@@ -168,62 +175,39 @@ static void espnow_send_cb(const wifi_tx_info_t *tx_info, esp_now_send_status_t 
     }
 }
 
-static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
-    (void)arg;
-    (void)data;
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        ESP_LOGI(TAG, "Wi-Fi STA start (khong ket noi AP, chi dung ESP-NOW)");
+/**
+ * Bat ESP-NOW tren kenh hien tai cua radio (kenh AP ma S3 dang dung).
+ * Khong tu goi esp_wifi_set_channel tren kenh khac: doi kenh khi STA da vao
+ * LAN se lam mat STA va mang OTA.
+ */
+static bool espnow_start(void) {
+    s_channel = cam_wifi_channel();
+    if (s_channel == 0) {
+        s_channel = (uint8_t)CONFIG_CAM_ESPNOW_CHANNEL;
+        ESP_LOGW(TAG, "khong doc duoc kenh radio -> dung kenh cau hinh %u", s_channel);
+        if (esp_wifi_set_channel(s_channel, WIFI_SECOND_CHAN_NONE) != ESP_OK) {
+            ESP_LOGE(TAG, "khong dat duoc kenh %u", s_channel);
+            return false;
+        }
     }
-}
 
-bool cam_link_wifi_start(void) {
-    esp_err_t err = esp_netif_init();
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        ESP_LOGE(TAG, "esp_netif_init: %s", esp_err_to_name(err));
+    if (esp_now_init() != ESP_OK) {
+        ESP_LOGE(TAG, "esp_now_init that bai");
         return false;
     }
-    err = esp_event_loop_create_default();
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        ESP_LOGE(TAG, "esp_event_loop_create_default: %s", esp_err_to_name(err));
-        return false;
-    }
-    esp_netif_create_default_wifi_sta();
+    esp_now_register_recv_cb(espnow_recv_cb);
+    esp_now_register_send_cb(espnow_send_cb);
 
-    wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
-    if (esp_wifi_init(&init_cfg) != ESP_OK) {
-        ESP_LOGE(TAG, "esp_wifi_init that bai");
-        return false;
-    }
-    (void)esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL);
+    /* Ha cong suat phat de bot nhieu cho camera & giam nguy co brownout. */
+    (void)esp_wifi_set_max_tx_power(CONFIG_ESP_PHY_MAX_WIFI_TX_POWER * 4);
 
-    if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_start() != ESP_OK) {
-        ESP_LOGE(TAG, "khong start duoc Wi-Fi");
-        return false;
-    }
-    /* Giam cong suat phat de bot nhieu cho camera. Don vi API: 0.25 dBm. */
-    const int tx_power_qdbm = 52; /* 13 dBm */
-    (void)esp_wifi_set_max_tx_power(tx_power_qdbm);
-
-    s_wifi_ready = true;
-    return true;
-}
-
-bool cam_link_set_channel(uint8_t channel) {
-    if (channel == 0 || !s_wifi_ready) {
-        return false;
-    }
-    if (esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE) != ESP_OK) {
-        ESP_LOGW(TAG, "khong dat duoc kenh %u", channel);
-        return false;
-    }
-    s_channel = channel;
-    ESP_LOGI(TAG, "ESP-NOW tren kenh %u", channel);
+    ESP_LOGI(TAG, "ESP-NOW san sang (kenh %u)", s_channel);
     return true;
 }
 
 /* ---- API --------------------------------------------------------------- */
 
-bool cam_link_init(bool wifi_ready) {
+bool cam_link_init(bool espnow_enabled) {
     if (s_lines == NULL) {
         s_lines = xQueueCreate(8, CAM_LINE_MAX);
         if (s_lines == NULL) {
@@ -231,20 +215,18 @@ bool cam_link_init(bool wifi_ready) {
         }
     }
 
+#if CONFIG_CAM_UART_FALLBACK
     s_uart_ready = uart_start();
     if (!s_uart_ready) {
         ESP_LOGW(TAG, "UART1 khong san sang, chi dung ESP-NOW");
     }
+#else
+    s_uart_ready = false;
+    ESP_LOGI(TAG, "UART1 tat qua menuconfig (CONFIG_CAM_UART_FALLBACK=n)");
+#endif
 
-    if (wifi_ready && s_wifi_ready) {
-        if (esp_now_init() == ESP_OK) {
-            esp_now_register_recv_cb(espnow_recv_cb);
-            esp_now_register_send_cb(espnow_send_cb);
-            s_espnow_ready = true;
-            ESP_LOGI(TAG, "ESP-NOW san sang (kenh %u)", s_channel);
-        } else {
-            ESP_LOGE(TAG, "esp_now_init that bai");
-        }
+    if (espnow_enabled) {
+        s_espnow_ready = espnow_start();
     }
 
     return s_uart_ready || s_espnow_ready;
@@ -266,16 +248,18 @@ bool cam_link_send(const char *line, size_t len) {
         return false;
     }
 
+    bool sent = false;
     if (s_espnow_ready && s_has_peer) {
         if (esp_now_send(s_peer, (const uint8_t *)line, len) == ESP_OK) {
-            /* ESP-NOW la duong chinh; van gui UART neu co day de du phong. */
-            if (!s_uart_ready) {
-                return true;
-            }
+            sent = true;
         }
     }
-    if (s_uart_ready) {
-        return uart_send(line, len);
+    if (s_uart_ready && uart_send(line, len)) {
+        sent = true;
     }
-    return false;
+    return sent;
 }
+
+bool cam_link_espnow_peer_known(void) { return s_has_peer; }
+
+uint8_t cam_link_channel(void) { return s_channel; }

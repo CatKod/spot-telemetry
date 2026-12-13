@@ -1,23 +1,57 @@
-# ESP32-CAM AI-Thinker: ESP32 classic. No AP association is needed — the link
-# to the gateway is ESP-NOW (plus an optional UART1 wire).
+# ESP32-CAM AI-Thinker (ESP32-D0WD-V3): SpotLPR-V3 INT8 edge OCR + Wi-Fi OTA.
+#
+# Layout Flash 4 MB voi HAI OTA slot 1.75 MB — bat buoc de cap nhat firmware
+# qua Wi-Fi (`POST /ota`), vi board nay khong ho tro auto-flash qua USB.
 CONFIG_IDF_TARGET="esp32"
 
-# The board has no USB-Serial-JTAG; the console stays on UART0 through the
-# ESP32-CAM-MB programming base. UART1 (GPIO14/15) is the gateway link.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Console UART0 qua de nap ESP32-CAM-MB khi can; UART1 (GPIO14/15) giu cho
+# link NDJSON toi ESP32-S3.
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_CONSOLE_UART_NUM=0
 
-# This board browns out when Wi-Fi TX peaks while the camera DMA is running.
-# 13 dBm is the usual mitigation and still leaves plenty of range indoors.
+# Toc do: 240 MHz + -O2. TFLite Micro va esp-nn can ca hai de 1 pass ~1.07 s.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# Board browns out khi Wi-Fi TX manh trong luc camera DMA chay. 13 dBm la
+# muc giam da do duoc: du tam phong hoc, khong du de sap nguon USB.
 CONFIG_ESP_PHY_MAX_WIFI_TX_POWER=13
 
-# A 1 kHz tick keeps the capture path honest without costing much CPU.
+# PSRAM: framebuffer OV2640 + anh xam Stage 1 (VGA 640x480 ~ 300 KB).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# Camera DMA tren Core 1, tach khoi Wi-Fi/lwIP tren Core 0.
+CONFIG_CAMERA_CORE1=y
+CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX=32768
+
+# Wi-Fi + lwIP: IRAM hot-path va TCP buffer lon hon cho MJPEG stream & OTA.
+CONFIG_ESP_WIFI_IRAM_OPT=y
+CONFIG_ESP_WIFI_RX_IRAM_OPT=y
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=16384
+CONFIG_LWIP_TCP_WND_DEFAULT=16384
+CONFIG_LWIP_MAX_SOCKETS=24
+
+# HTTP server: header/URI lon hon mac dinh de nhan POST /ota tu trinh duyet.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# Stack & watchdog: OCR worker 16 KB rieng, main task 6 KB; WDT noi bo nong
+# hon de brownout/treo lo ra som thay vi treo im lang.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+CONFIG_ESP_INT_WDT_TIMEOUT_MS=800
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
+
 CONFIG_FREERTOS_HZ=1000
 
-CONFIG_COMPILER_OPTIMIZATION_SIZE=y
-
-# AI-Thinker ships both 4 MB and 8 MB variants. 4 MB is the common one and
-# still leaves room for a single large app partition.
-CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
-CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# Wi-Fi cua phong lab. Doi bang menuconfig neu mang khac.
+CONFIG_CAM_WIFI_SSID="Tang2"
+CONFIG_CAM_WIFI_PASS="oanhvinh"

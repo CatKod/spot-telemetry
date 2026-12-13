@@ -1,18 +1,18 @@
 /**
  * @file cam_port_ocr.h
- * @brief Tang OCR — hien tai la stub co y thuc.
+ * @brief Tang OCR 2-Pass Flash-Retry cua ESP32-CAM.
  *
- * Chua co engine nhan dien bien so nao chay duoc tren ESP32 classic (240 MHz,
- * 4 MB PSRAM): khong co model ALPR nao duoc phat hanh cho target nay, va
- * `esp-dl` cung khong kem model bien so.
+ * Mot yeu cau `capture` tu ESP32-S3 sinh ra toi da hai lan chay engine:
  *
- * Vi vay tang nay KHONG doan bien so. Neu khong co engine that, no bao
- * `has_plate = false` de `cam_core` sinh frame `ocr_error` — S3 se roi vao
- * nhanh fallback (mo cong bang RFID, canh bao Web Admin), dung nhu
- * `contracts/uart-protocol/README.md` muc 5 quy dinh.
+ *   Pass 1 (khong flash) : chup -> SpotLPR-V3 INT8 -> (plate_1, conf_1)
+ *   Pass 2 (neu conf_1 < 0.75): bat flash GPIO4 -> cho 150 ms -> bo 2 khung DMA
+ *                          cu -> chup -> TAT NGAY GPIO4 (< 400 ms, chong
+ *                          brownout board cap USB) -> chay lai engine
+ *   Chon ket qua co confidence cao hon.
  *
- * Doan bien so sai con nguy hiem hon la khong doc duoc: no co the mo cong cho
- * mot bien so khong ton tai.
+ * Vi sao tach: Pass 1 luon chay truoc de tiet kiem dien va nhiet; flash chi
+ * bat khi anh thieu sang. Nguong 0.75 va cach chon ket qua lay dung theo
+ * `docs/edge-ai-ocr-SPEC.md` va `scripts`.
  */
 #ifndef CAM_PORT_OCR_H
 #define CAM_PORT_OCR_H
@@ -21,15 +21,28 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "cam_ocr_engine.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/** Co engine OCR that hay khong. Tra false khi build nay. */
+/** Co engine OCR that hay khong (build nay: co, SpotLPR-V3 INT8). */
 bool cam_port_ocr_available(void);
 
 /**
- * Doc bien so tu khung JPEG.
+ * Chay pipeline 2-Pass day du (chup + OCR) — dung boi `app_cam`.
+ *
+ * @param out  Ket qua pass tot nhat (da bao gom `flash_used`).
+ * @param reason  Ly do that bai (NULL neu thanh cong).
+ * @param reason_len Kich thuoc buffer ly do.
+ * @return true neu doc duoc bien so.
+ */
+bool cam_port_ocr_capture(cam_ocr_result_t *out, char *reason, size_t reason_len);
+
+/**
+ * Chay engine tren mot khung JPEG co san (khong chup). Dung cho endpoint
+ * `/ocr?image=1` hoac khi khung da co trong tay — khong co 2-Pass.
  *
  * @param jpeg        Du lieu JPEG.
  * @param len         Kich thuoc.

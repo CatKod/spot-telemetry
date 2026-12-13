@@ -1,60 +1,47 @@
 menu "Spot telemetry ESP32-CAM"
 
+    config CAM_WIFI_SSID
+        string "Wi-Fi SSID (STA, cung AP voi ESP32-S3)"
+        default "Tang2"
+        help
+            ESP32-CAM phai ket noi CUNG AP voi ESP32-S3 vi hai ly do: ESP-NOW
+            doi hoi hai dau cung kenh radio, va endpoint Wi-Fi OTA can mot dia
+            chi IP trong LAN. De trong de chi chay SoftAP.
+
+    config CAM_WIFI_PASS
+        string "Wi-Fi password (STA)"
+        default "oanhvinh"
+
+    config CAM_WIFI_TIMEOUT_S
+        int "STA connect timeout (seconds) before SoftAP fallback"
+        range 3 60
+        default 12
+
+    config CAM_AP_SSID
+        string "Fallback SoftAP SSID"
+        default "ESP32-CAM-EDGE"
+        help
+            Bat khi STA khong vao duoc AP. Van giu STA chay (APSTA) nen ESP-NOW
+            tu phuc hoi khi router tro lai. OTA qua http://192.168.4.1/ota.
+
+    config CAM_AP_PASS
+        string "Fallback SoftAP password (>=8 chars for WPA2, empty for open)"
+        default "spotcam123"
+
     config CAM_ESPNOW_CHANNEL
-        int "ESP-NOW Wi-Fi channel (must match the ESP32-S3 gateway)"
+        int "ESP-NOW channel fallback (only used if the radio channel is unreadable)"
         range 1 13
         default 1
         help
-            ESP-NOW runs on the radio of the AP channel the ESP32-S3 is
-            associated with. The S3 gateway logs "ESP-NOW tren kenh N" at
-            boot; set the same value here so the two can talk.
+            Binh thuong kenh duoc doc tu radio (kenh AP cua ESP32-S3). Gia tri
+            nay chi dung khi `esp_wifi_get_channel()` that bai — hiem, nhung
+            can mot mac dinh de khong bao gio gui tren kenh 0.
 
     config CAM_UART_FALLBACK
-        bool "Also send/receive over UART1 (GPIO14/15) when wired"
+        bool "Also use UART1 (GPIO14/15) alongside ESP-NOW"
         default y
         help
-            ESP-NOW is the primary link. When the camera module is wired to
-            the ESP32-S3, every outgoing frame is also written to UART1 so a
-            missing or blocked radio does not stop the node.
-
-    config CAM_BENCH_MODE
-        bool "Bench mode: start a Wi-Fi AP and HTTP server so the board can be tested alone"
-        default y
-        help
-            Normally this node only waits for a `capture` frame from the
-            ESP32-S3, so with no gateway present it does nothing observable.
-            Bench mode starts a soft-AP with a tiny HTTP server:
-
-              GET /                  a page with capture buttons
-              GET /health            reset reason, PSRAM, heap
-              GET /capture?flash=1   a real JPEG from the OV2640
-
-            Turn this off once the node is wired to a gateway: it costs
-            Wi-Fi RAM and starts a radio the node does not need.
-
-            NOTE: bench mode and ESP-NOW share the radio. While bench mode is
-            active the node does not attempt ESP-NOW, so a flashed board with
-            no gateway is reachable instead of silent. Clear this option to
-            get the normal behaviour back.
-
-    config CAM_BENCH_SSID
-        string "Bench AP SSID"
-        default "spot-cam"
-        depends on CAM_BENCH_MODE
-
-    config CAM_BENCH_PASSWORD
-        string "Bench AP password (leave empty for open AP, or >=8 chars for WPA2)"
-        default "spotcam123"
-        depends on CAM_BENCH_MODE
-        help
-            WPA2 requires at least 8 characters. Anything shorter falls back
-            to an open network, which is fine for a bench but should not be
-            left that way.
-
-    config CAM_BENCH_CHANNEL
-        int "Bench AP Wi-Fi channel"
-        range 1 13
-        default 6
-        depends on CAM_BENCH_MODE
+            ESP-NOW la duong chinh. Khi co day noi toi ESP32-S3, moi frame
+            duoc gui tren CA hai duong nen mot duong hong khong lam mat frame.
 
 endmenu

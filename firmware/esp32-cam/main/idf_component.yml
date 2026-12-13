@@ -1,7 +1,15 @@
 ## IDF Component Manager manifest
-## The camera driver for the AI-Thinker OV2640 module.
+##
+## esp32-camera      : OV2640 driver cho AI-Thinker
+## esp-tflite-micro  : interpreter cho SpotLPR-V3 INT8 (4 op: Conv2D, MaxPool2D,
+##                     Pad, Reshape, Softmax, Quantize, Dequantize)
+##
+## Ca hai deu la component co san tren registry Espressif, version ghim theo
+## `dependencies.lock` sau lan resolve dau tien.
 dependencies:
   idf:
     version: ">=5.5"
   espressif/esp32-camera:
     version: "^2.1.0"
+  espressif/esp-tflite-micro:
+    version: "^1.4.0"

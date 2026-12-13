@@ -8,6 +8,10 @@
  * ESP-NOW la duong chinh (khong can day), UART1 la duong du phong khi co day.
  * S3 cung lam dung nhu vay (xem firmware/esp32-s3-gateway/main/port_link_cam.c),
  * nen hai ben gap nhau o ca hai kenh.
+ *
+ * Radio do `cam_wifi.c` quan ly. Tang nay chi DOC kenh hien tai de ESP-NOW
+ * trung kenh voi AP ma S3 dang ket noi — doi kenh o day se lam CAM rot khoi
+ * mang va mat luon duong OTA.
  */
 #ifndef CAM_LINK_H
 #define CAM_LINK_H
@@ -21,12 +25,12 @@ extern "C" {
 #endif
 
 /**
- * Khoi tao UART1 va (neu Wi-Fi da chay) ESP-NOW.
+ * Khoi tao UART1 va (neu duoc yeu cau) ESP-NOW tren kenh hien tai.
  *
- * @param wifi_ready true neu `app_wifi_start` da chay xong.
+ * @param espnow_enabled true neu `cam_wifi_start()` da chay va radio san sang.
  * @return true neu it nhat mot duong hoat dong.
  */
-bool cam_link_init(bool wifi_ready);
+bool cam_link_init(bool espnow_enabled);
 
 /**
  * Cho mot dong NDJSON (khong block).
@@ -38,27 +42,20 @@ bool cam_link_init(bool wifi_ready);
 bool cam_link_poll_line(char *out, size_t out_len);
 
 /**
- * Gui mot dong NDJSON cho S3. Thu ESP-NOW truoc (neu da hoc MAC), roi UART1.
+ * Gui mot dong NDJSON cho S3: ESP-NOW (neu da hoc MAC) VA UART1 (neu co day).
+ * Gui ca hai de mot duong hong khong lam mat frame.
  *
  * @param line  Dong JSON (khong kem '\n').
  * @param len   Do dai.
+ * @return true neu it nhat mot duong gui thanh cong.
  */
 bool cam_link_send(const char *line, size_t len);
 
-/* ---- Wi-Fi ------------------------------------------------------------- */
+/** True khi da hoc duoc MAC cua S3 tu frame ESP-NOW dau tien. */
+bool cam_link_espnow_peer_known(void);
 
-/**
- * Khoi tao Wi-Fi o che do STA nhung KHONG ket noi AP nao.
- *
- * ESP-NOW can radio bat, khong can ket noi AP. Nhung de bat tay duoc voi S3
- * thi ca hai phai cung kenh: `cam_link_set_channel()` phai duoc goi voi kenh
- * ma S3 dang dung (S3 gui kenh trong frame `capture` dau tien qua UART, hoac
- * nap qua menuconfig).
- */
-bool cam_link_wifi_start(void);
-
-/** Ep kenh radio (1..13). */
-bool cam_link_set_channel(uint8_t channel);
+/** Kenh radio dang dung cho ESP-NOW (0 = chua biet). */
+uint8_t cam_link_channel(void);
 
 #ifdef __cplusplus
 }
