@@ -109,6 +109,10 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+# Artefact test host sinh ra khi chay `edge_ai/scripts/test_plate_preprocess.py`
+# (gcc -shared tren Windows, file .dll bi process giu khoa sau khi test xong)
+edge_ai/scripts/_*_test.dll
+edge_ai/scripts/_*_test.so
 
 # ==========================================
 # Agent working notes (khong commit)
