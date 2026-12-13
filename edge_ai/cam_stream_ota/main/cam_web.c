@@ -53,6 +53,12 @@ static uint32_t s_drop_count = 0;
 static float s_fps_actual = 0.0f;
 static bool s_has_psram = false;
 static volatile bool s_ota_in_progress = false;
+static volatile bool s_ocr_in_progress = false;
+
+#define OCR_FLASH_RETRY_THRESHOLD 0.75f
+#define OCR_FLASH_WARMUP_MS       150
+#define OCR_FLASH_FLUSH_FRAMES    2
+#define OCR_FLASH_MAX_ON_US       380000LL
 
 /* ---- Ring-buffer log de debug online (khong can UART) ------------------- */
 #define LOG_RING_SIZE 8192
@@ -127,11 +133,12 @@ static const char INDEX_HTML[] =
     "<img id='stream' alt='Live Stream'>"
     "<div class='row'>"
     "<a class='btn' href='/capture' download='plate_sample.jpg'>Chup Anh Mau (.jpg)</a>"
+    "<button onclick='runOcr()' id='ocrBtn'>Test OCR</button>"
     "<button class='warn' onclick='toggleFlash()'>Flash (GPIO4)</button>"
     "<button class='sec' onclick='reloadStream()'>Tai lai Stream</button>"
     "<select id='res' onchange='setCfg()'><option value='qvga' selected>QVGA 320x240 (Muot)</option><option value='hvga'>HVGA 480x320</option><option value='vga'>VGA 640x480 (Net)</option></select>"
     "<select id='fps' onchange='setCfg()'><option value='5'>5 FPS</option><option value='8' selected>8 FPS</option><option value='12'>12 FPS</option></select>"
-    "</div></div>"
+    "</div><div class='msg' id='ocrRes'>OCR: san sang (bam Test OCR de doc bien so)</div></div>"
     "<div class='card'><strong>Debug Online (khong can UART)</strong>"
     "<div class='stats'>"
     "<div class='stat'>FPS thuc te<b id='s_fps'>--</b></div>"
@@ -154,6 +161,14 @@ static const char INDEX_HTML[] =
     "function reloadStream(){document.getElementById('stream').src=streamUrl()}"
     "reloadStream();"
     "function toggleFlash(){flashOn=!flashOn;fetch('/flash?on='+(flashOn?1:0))}"
+    "function runOcr(){"
+    "var b=document.getElementById('ocrBtn'),r=document.getElementById('ocrRes');"
+    "b.disabled=true;r.textContent='Dang chay SpotLPR-V3 INT8 (tam dung stream)...';"
+    "fetch('/ocr').then(x=>x.json()).then(d=>{"
+    "b.disabled=false;"
+    "r.textContent='Bien so: '+(d.plate||'--')+' | Conf: '+(d.confidence*100).toFixed(1)+'% | Flash: '+(d.flash_used?'CO':'Khong')+' | S1: '+d.stage1_ms+'ms | S2: '+d.stage2_ms+'ms | Arena: '+Math.round(d.arena_used_bytes/1024)+'KB ('+d.arena_loc+') | DRAM: '+Math.round(d.free_dram/1024)+'KB';"
+    "setTimeout(reloadStream,300);"
+    "}).catch(e=>{b.disabled=false;r.textContent='Loi OCR: '+e;});}"
     "function setCfg(){var r=document.getElementById('res').value,f=document.getElementById('fps').value;fetch('/config?size='+r+'&fps='+f)}"
     "function refreshDebug(){"
     "fetch('/health').then(r=>r.json()).then(d=>{"
@@ -462,6 +477,105 @@ static esp_err_t ota_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
+static bool capture_and_ocr_once(ocr_result_t *res) {
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (!fb) {
+        ESP_LOGE(TAG, "esp_camera_fb_get() that bai trong OCR");
+        return false;
+    }
+    bool ok = ocr_engine_run_jpeg(fb->buf, fb->len, res);
+    esp_camera_fb_return(fb);
+    return ok;
+}
+
+bool cam_port_ocr_read(ocr_result_t *out) {
+    if (!out || s_ota_in_progress) return false;
+    memset(out, 0, sizeof(*out));
+
+    /* Tam dung MJPEG stream de nhuong DRAM noi & DMA cho TFLite Micro */
+    s_ocr_in_progress = true;
+    vTaskDelay(pdMS_TO_TICKS(120));
+
+    /* ---- Pass 1: Chup khong Flash (GPIO4 = LOW) ---- */
+    gpio_set_level(CAM_PIN_FLASH, 0);
+    ocr_result_t pass1 = {0};
+    bool ok1 = capture_and_ocr_once(&pass1);
+    pass1.flash_used = false;
+
+    if (!ok1) {
+        s_ocr_in_progress = false;
+        return false;
+    }
+
+    *out = pass1;
+
+    /* ---- Pass 2: Flash-Retry neu confidence < 0.75 ---- */
+    if (pass1.confidence < OCR_FLASH_RETRY_THRESHOLD) {
+        ESP_LOGW(TAG, "Pass 1 conf=%.3f < %.2f -> Kich hoat Pass 2 (Bat Flash GPIO4)",
+                 (double)pass1.confidence, (double)OCR_FLASH_RETRY_THRESHOLD);
+
+        int64_t t_flash_on = esp_timer_get_time();
+        gpio_set_level(CAM_PIN_FLASH, 1);
+        vTaskDelay(pdMS_TO_TICKS(OCR_FLASH_WARMUP_MS));
+
+        /* Bo 2 frame DMA cu truoc khi lay frame co anh sang flash */
+        for (int i = 0; i < OCR_FLASH_FLUSH_FRAMES; i++) {
+            if ((esp_timer_get_time() - t_flash_on) >= OCR_FLASH_MAX_ON_US) break;
+            camera_fb_t *stale = esp_camera_fb_get();
+            if (stale) esp_camera_fb_return(stale);
+        }
+
+        camera_fb_t *fb2 = esp_camera_fb_get();
+        /* Tat ngay Flash truoc khi chay suy luan de dam bao thoi gian sang < 400 ms */
+        gpio_set_level(CAM_PIN_FLASH, 0);
+        int64_t flash_on_ms = (esp_timer_get_time() - t_flash_on) / 1000LL;
+        ESP_LOGI(TAG, "Flash LED da tat sau %lld ms", (long long)flash_on_ms);
+
+        if (fb2) {
+            ocr_result_t pass2 = {0};
+            bool ok2 = ocr_engine_run_jpeg(fb2->buf, fb2->len, &pass2);
+            esp_camera_fb_return(fb2);
+            if (ok2 && pass2.confidence > pass1.confidence) {
+                pass2.flash_used = true;
+                *out = pass2;
+                ESP_LOGI(TAG, "Chon Pass 2 (Flash): '%s' (%.3f > %.3f)",
+                         pass2.plate, (double)pass2.confidence, (double)pass1.confidence);
+            } else {
+                ESP_LOGI(TAG, "Giu Pass 1 (No-Flash): '%s' (%.3f >= %.3f)",
+                         pass1.plate, (double)pass1.confidence, (double)pass2.confidence);
+            }
+        }
+    }
+
+    s_ocr_in_progress = false;
+    return true;
+}
+
+static esp_err_t ocr_handler(httpd_req_t *req) {
+    if (s_ota_in_progress) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OTA in progress");
+        return ESP_FAIL;
+    }
+    ocr_result_t res = {0};
+    if (!cam_port_ocr_read(&res)) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OCR failed");
+        return ESP_FAIL;
+    }
+    char json[384];
+    snprintf(json, sizeof(json),
+             "{\"plate\":\"%s\",\"confidence\":%.4f,\"flash_used\":%s,"
+             "\"roi\":[%d,%d,%d,%d],\"stage1_ms\":%lu,\"stage2_ms\":%lu,"
+             "\"arena_used_bytes\":%lu,\"arena_loc\":\"%s\",\"free_dram\":%lu}",
+             res.plate, (double)res.confidence, res.flash_used ? "true" : "false",
+             res.roi.x0, res.roi.y0, res.roi.x1, res.roi.y1,
+             (unsigned long)res.stage1_ms, (unsigned long)res.stage2_ms,
+             (unsigned long)res.arena_used_bytes, res.arena_in_dram ? "dram" : "psram",
+             (unsigned long)res.free_dram_after);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    return httpd_resp_sendstr(req, json);
+}
+
 static esp_err_t stream_handler(httpd_req_t *req) {
     char part_buf[128];
     int sockfd = httpd_req_to_sockfd(req);
@@ -475,7 +589,7 @@ static esp_err_t stream_handler(httpd_req_t *req) {
     int64_t win_start = esp_timer_get_time();
     uint32_t win_frames = 0;
 
-    while (res == ESP_OK && !s_ota_in_progress) {
+    while (res == ESP_OK && !s_ota_in_progress && !s_ocr_in_progress) {
         int64_t t0 = esp_timer_get_time();
         camera_fb_t *fb = esp_camera_fb_get();
         if (!fb) {
@@ -519,8 +633,8 @@ bool cam_web_start_servers(void) {
     httpd_config_t web_cfg = HTTPD_DEFAULT_CONFIG();
     web_cfg.server_port = 80;
     web_cfg.ctrl_port = 32768;
-    web_cfg.stack_size = 8192;
-    web_cfg.max_uri_handlers = 10;
+    web_cfg.stack_size = 14336; /* Du stack cho TFLite Micro + Stage-1 OCR + OTA */
+    web_cfg.max_uri_handlers = 12;
     web_cfg.core_id = 0; /* Ghim Web/OTA chung Core 0 voi Wi-Fi/lwIP */
     web_cfg.lru_purge_enable = true;
     web_cfg.max_open_sockets = 7;
@@ -538,6 +652,7 @@ bool cam_web_start_servers(void) {
     const httpd_uri_t u_config  = {.uri = "/config",  .method = HTTP_GET,  .handler = config_handler};
     const httpd_uri_t u_health  = {.uri = "/health",  .method = HTTP_GET,  .handler = health_handler};
     const httpd_uri_t u_logs    = {.uri = "/logs",    .method = HTTP_GET,  .handler = logs_handler};
+    const httpd_uri_t u_ocr     = {.uri = "/ocr",     .method = HTTP_GET,  .handler = ocr_handler};
     const httpd_uri_t u_ota     = {.uri = "/ota",     .method = HTTP_POST, .handler = ota_handler};
     httpd_register_uri_handler(web_srv, &u_index);
     httpd_register_uri_handler(web_srv, &u_capture);
@@ -545,6 +660,7 @@ bool cam_web_start_servers(void) {
     httpd_register_uri_handler(web_srv, &u_config);
     httpd_register_uri_handler(web_srv, &u_health);
     httpd_register_uri_handler(web_srv, &u_logs);
+    httpd_register_uri_handler(web_srv, &u_ocr);
     httpd_register_uri_handler(web_srv, &u_ota);
 
     httpd_handle_t stream_srv = NULL;
