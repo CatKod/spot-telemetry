@@ -1,0 +1,90 @@
+---
+description: "Mọi tác vụ nặng (train, QAT, eval JAX float, quét tham số) BẮT BUỘC chạy trên GCP qua tools/gcp_train.py. Không đốt CPU laptop. Xong phải xoá VM và xác nhận danh sách rỗng."
+alwaysApply: true
+---
+
+# Quy tắc GCP cho công việc nặng — `training/smart-parking`
+
+## 1. Quy tắc bắt buộc
+
+**Mọi tác vụ nặng BẮT BUỘC chạy trên GCP qua `tools/gcp_train.py`. KHÔNG chạy
+trên CPU laptop.**
+
+Tác vụ nặng là bất kỳ việc gì trong danh sách sau:
+
+- train / fine-tune, đặc biệt là QAT (`--qat-bits`) — build `.cact` cũng đi kèm
+- eval JAX float trên tập test lớn (một cột 338 câu ≈ **50 phút trên CPU**, vài
+  phút trên L4; đo thật ở v4: cột (d) chưa xong sau >70 phút CPU)
+- quét tham số / sweep / grid search / benchmark inference
+- bất kỳ vòng lặp nào >338 lần forward + generate
+
+Lý do đã đo, không phải ước lượng: xem `docs/p4-chatbot-schema-v3-SPEC.md` §6.5
+và `tools/gcp_train.py` phần docstring. CPU laptop biến một việc 15 phút thành
+một buổi chiều, và tệ hơn là khuyến khích bỏ dở giữa đường rồi đọc số liệu thiếu.
+
+**Ngoại lệ duy nhất:** phép đo chỉ đọc một vài mẫu (< 10 câu, < 30 s) để kiểm
+tra script có chạy không — đây là smoke test theo `02-execution-hygiene`, không
+phải eval. Ghi rõ trong báo cáo khi làm vậy.
+
+## 2. Lệnh chuẩn
+
+Chạy từ `D:\GitHub\cactus\training\smart-parking` (thư mục này KHÔNG phải git
+repo riêng — nó nằm trong `D:\GitHub\cactus`, và `gcp-runs/`, `checkpoints/`,
+`*.pkl`, `*.cact` đã bị `.gitignore` của nó loại).
+
+```powershell
+# Train + build .cact
+.\.venv\Scripts\python.exe tools\gcp_train.py --tag v5
+
+# Eval JAX float, dùng adapter đã có ở gcp-runs/<tag>/parking_lora.pkl
+.\.venv\Scripts\python.exe tools\gcp_train.py --tag v5 --mode eval
+
+# Xem trước mọi lệnh gcloud mà không tạo gì
+.\.venv\Scripts\python.exe tools\gcp_train.py --tag v5 --dry-run
+```
+
+Đọc kết quả ở `gcp-runs/<tag>/`: `parking.cact`, `parking_lora.pkl`,
+`eval-*.log`, `eval-*.json`, `RESULT.txt`.
+
+## 3. Dọn VM — không được bỏ qua
+
+`gcp_train.py` xoá VM trong khối `finally`, nên một lần chạy bình thường tự dọn.
+Nhưng `finally` **không chạy** khi: tiến trình bị kill, laptop sleep, SSH treo
+quá timeout, hoặc `Ctrl+C` giữa lúc `scp`. VM còn sống là còn tính tiền.
+
+**Sau MỌI lần dùng GCP — kể cả khi script báo thành công — phải chạy:**
+
+```powershell
+gcloud compute instances list
+```
+
+**Điều kiện nghiệm thu: `Listed 0 items.`** Nếu còn instance nào, xoá ngay:
+
+```powershell
+gcloud compute instances delete <NAME> --zone=<ZONE> --project=<PROJECT> --quiet
+```
+
+Tên instance theo mode: `p4train-<tag>` (train), `p4eval-<tag>` (eval). Tách tên
+là cố ý — eval chạy song song với train không được đụng cùng một máy.
+
+**Không dùng `--keep`** trừ khi người dùng yêu cầu rõ ràng để debug, và nếu dùng
+thì phải in ra lệnh xoá bằng tay trong báo cáo cuối cùng.
+
+## 4. Kiểm tra trước khi bật máy
+
+`gcp_train.py` đã tự kiểm tra payload (artifact cần thiết có tồn tại không) và
+liệt kê instance đang chạy **trước** khi tạo VM. Đừng bỏ qua output đó: một VM
+mồ côi từ lần trước làm lần chạy sau tốn tiền gấp đôi và có thể tranh chấp
+artifact.
+
+## 5. Bẫy đã thực sự xảy ra — đừng lặp lại
+
+- **Biến vòng lặp che tên VM.** `for name in ("parking_lora.pkl", "parking.cact")`
+  từng che biến `name` là tên instance; khi `scp` lỗi, `finally` gọi
+  `instances delete parking.cact` và để `p4eval-v4` chạy suốt đêm. Vòng lặp phải
+  dùng tên khác (`fname`).
+- **`--dry-run` không được đụng GCP.** Cờ `created` phải là `False` khi dry-run,
+  nếu không `finally` vẫn gọi `delete` thật lên một tên có thể đang tồn tại.
+- **Đường dẫn artifact khác nhau giữa hai máy.** Laptop đọc `gcp-runs/<tag>/`,
+  VM ghi `runs/<tag>/`. Mọi script đọc artifact phải đi qua `tools/run_dir.py`,
+  không hardcode một trong hai.
