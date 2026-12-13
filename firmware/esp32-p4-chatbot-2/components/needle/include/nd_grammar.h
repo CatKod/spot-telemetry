@@ -47,6 +47,19 @@ typedef struct {
     uint8_t  type;                 /* nd_vtype */
     uint8_t  n_enum;
     char     enums[ND_GR_MAX_ENUM][ND_GR_STRLEN];
+    /* 1 when the enum members are JSON strings and the value must be quoted,
+     * 0 when they are numbers and the value is emitted bare. A numeric enum is
+     * stored in `enums` in its decimal form either way, so the same
+     * prefix-matching machine constrains both - the only difference is whether
+     * a '"' opens and closes the value.
+     *
+     * This exists because `hold` is an enum of seconds, [5,10,20,30], and the
+     * model was fine-tuned on exactly that. A grammar that refused numeric enums
+     * rejected the whole schema at boot ("ERR grammar non-string enum value")
+     * and the board came up with no tools at all. Constraining the value is the
+     * point: without it the model can emit `hold: 7` or `hold: 300`, which the
+     * servo controller would act on. */
+    uint8_t  enum_quoted;
     uint8_t  has_min, has_max;
     double   min, max;
 } nd_prop;

@@ -79,7 +79,21 @@ static nd_model     s_model;
 static nd_grammar   s_grammar;
 static uint8_t     *s_blob;                  /* the model, resident in PSRAM */
 static size_t       s_blob_size;
-static int          s_show_think = 1;
+/* Reasoning is off by default.
+ *
+ * The model was fine-tuned with empty reasoning (no <think> in any training
+ * target), so it is not supposed to produce one - but the base model's prior
+ * still fires on some sentences, and when it does the model reasons its way out
+ * of the call it was asked to make: "count_free_slots returns free slots but no
+ * tool provides a count" ends in an empty `[]` call. Forcing the empty block
+ * costs nothing and measured 13/18 on a fixed 18-sentence set versus 9/18 with
+ * reasoning left free. `!think 1` turns it back on at runtime.
+ *
+ * It is not free in the other direction: with reasoning suppressed the model
+ * loses the disambiguation that made "look up card 3012" pick `card` over
+ * `plate`. Both modes get that sentence wrong-or-right for different reasons,
+ * and 13 beats 9 overall. */
+static int          s_show_think = 0;
 
 static int          prime_prefix(void);
 static void         heap_report(const char *stage);
@@ -266,7 +280,7 @@ static void worker_start(void)
 #define SESS_TEXT_MAX (SESS_SUF_MAX - 80)
 /* A lane that is answering a conversation holds the ids of every turn it has
  * fed, so that the next turn does not pay for the ones before it. The model's
- * own context window is 256 positions, and the primed tool prefix takes 105 of
+ * own context window is 256 positions, and the primed tool prefix takes 153 of
  * them, so 1024 ids is far past what a conversation here can use. */
 #define CONV_MAX     1024
 #define PREFIX_MAX   512
@@ -569,20 +583,104 @@ static double arg_num(const char *json, const char *key, double dflt)
 
 typedef void (*tool_fn)(const char *args);
 
-static void tool_set_brightness(const char *args)
+/* --- count_free_slots ---------------------------------------------------- */
+/* The tool is called `count_free_slots` and not `parking_status` because the
+ * name is the only specification the model gets for a tool with no arguments.
+ * As `parking_status`, with an empty property object and no description, it
+ * scored 10.7% on held-out questions - 21 of 28 produced no call at all, and
+ * the model's own reasoning said "parking_status returns free slots but no
+ * count". The name has to be the question the user is asking. */
+/* No arguments. The real free/occupied count comes from the S3 context
+ * injection (`ctx` frame of the s3-p4 contract); until that is wired, print
+ * the call and let the log carry it. */
+static void tool_parking_status(const char *args)
 {
-    char room[32] = "";
-    double percent;
+    (void)args;
+    printf("ACT count_free_slots\n");
+    fflush(stdout);
+}
 
-    if (!arg_str(args, "room", room, sizeof(room))) {
+/* --- find_car ------------------------------------------------------------ */
+/* plate and/or card. `card` is an integer in the schema, on purpose: a plate
+ * cannot satisfy an integer field, so the model cannot put "79H05124" into it.
+ * The RFID reader displays four digits, which is restored here rather than in
+ * the model, because leading zeros are not something a copied value survives. */
+static void tool_find_car(const char *args)
+{
+    char   plate[32] = "";
+    double card;
+    int    has_plate, has_card;
+
+    has_plate = arg_str(args, "plate", plate, sizeof(plate));
+    /* -1 means "absent": the grammar's minimum is 1, so a real card is never
+     * negative and this cannot collide with a valid value. */
+    card     = arg_num(args, "card", -1);
+    has_card = card >= 1 && card <= 9999;
+
+    if (!has_plate && !has_card) {
         printf("ACT none\n");
         fflush(stdout);
         return;
     }
-    percent = arg_num(args, "percent", -1);
-    /* Wire the real actuator here (LED PWM / DSI backlight / relay). The demo
-     * prints the call so a run can be scored from the serial log alone. */
-    printf("ACT set_brightness room=%s percent=%.0f\n", room, percent);
+    if (has_plate && has_card)
+        printf("ACT find_car plate=%s card=%04.0f\n", plate, card);
+    else if (has_plate)
+        printf("ACT find_car plate=%s\n", plate);
+    else
+        printf("ACT find_car card=%04.0f\n", card);
+    fflush(stdout);
+}
+
+/* --- chat_reply ---------------------------------------------------------- */
+/* Chit-chat: `kind` là enum ĐÓNG, không phải văn bản tự do.
+ *
+ * Bản v2 có `reply(text)` để model tự sinh câu trả lời. Đo trên test set:
+ * 0/24, và 0/12 khi ép `<think></think>` rỗng, và 0 ở cả base model chưa
+ * fine-tune. Ba cấu hình độc lập cùng 0 nghĩa là model 45M không sinh nổi câu
+ * tiếng Anh hoàn chỉnh — năng lực, không phải lỗi decode.
+ *
+ * Nên việc sinh chữ rời khỏi model: nó chỉ chọn 1 trong 4 nhãn, firmware in
+ * câu cố định. Ngữ nghĩa không mất, chi phí sai giảm từ "cả câu vô nghĩa"
+ * xuống "sai 1 trong 4 nhãn" — và với grammar enum thì nhãn ngoài tập không
+ * sinh được.
+ *
+ * `ACT chat_reply kind=<kind> reply=<text>` giữ cả hai: `kind` để bộ eval chấm
+ * phân loại, `reply` để người đọc log thấy đúng câu người dùng sẽ nghe. */
+static const struct {
+    const char *kind;
+    const char *text;
+} CHAT_TABLE[] = {
+    { "greet",  "Hello. I am the parking lot assistant." },
+    { "help",   "I can count free slots and find a car by plate or card." },
+    { "who",    "I am an offline assistant running on this parking lot controller." },
+    { "thanks", "You are welcome." },
+};
+
+static void tool_chat_reply(const char *args)
+{
+    char kind[24] = "";
+    size_t i;
+
+    if (!arg_str(args, "kind", kind, sizeof(kind))) {
+        /* Grammar bắt buộc `kind`, nên thiếu nó là blob hỏng chứ không phải
+         * câu trả lời hợp lý. Nói thẳng thay vì đoán. */
+        printf("ACT none\n");
+        fflush(stdout);
+        return;
+    }
+
+    for (i = 0; i < sizeof(CHAT_TABLE) / sizeof(CHAT_TABLE[0]); i++) {
+        if (!strcmp(CHAT_TABLE[i].kind, kind)) {
+            printf("ACT chat_reply kind=%s reply=%s\n", kind, CHAT_TABLE[i].text);
+            fflush(stdout);
+            return;
+        }
+    }
+
+    /* Grammar đã chặn giá trị ngoài enum, nên tới đây nghĩa là firmware và
+     * schema lệch nhau (tools_schema.h cũ hơn main.c). In ra để bắt được
+     * ngay thay vì im lặng trả câu sai. */
+    printf("ERR unknown_chat_kind %s\n", kind);
     fflush(stdout);
 }
 
@@ -590,7 +688,9 @@ static const struct {
     const char *name;
     tool_fn     fn;
 } TOOL_TABLE[] = {
-    { "set_brightness", tool_set_brightness },
+    { "count_free_slots", tool_parking_status },
+    { "find_car",         tool_find_car       },
+    { "chat_reply",       tool_chat_reply     },
 };
 
 static void dispatch_call(const char *generated)
@@ -601,10 +701,10 @@ static void dispatch_call(const char *generated)
 
     /* One answer can carry several calls, and the model writes them as ONE
      * <tool_call> block holding a JSON array -
-     *   <tool_call>[{"name":"set_brightness","arguments":{...}},
-     *               {"name":"set_brightness","arguments":{...}}]</tool_call>
-     * which is what "turn off the bathroom lights and set the living room to 45
-     * percent" produces. So a block is walked object by object, not once per
+     *   <tool_call>[{"name":"gate","arguments":{...}},
+     *               {"name":"slot_light","arguments":{...}}]</tool_call>
+     * which is what "open the gate and light slot 3 green" produces. So a
+     * block is walked object by object, not once per
      * block: walking the block once dispatched the first call and silently
      * dropped the rest. */
     for (;;) {

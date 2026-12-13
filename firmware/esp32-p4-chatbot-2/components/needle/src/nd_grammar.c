@@ -173,16 +173,43 @@ static int parse_prop(jr *j, nd_prop *p, const char **err)
         } else if (!strcmp(key, "enum")) {
             if (!jeat(j, '[')) { *err = "enum is not an array"; return -1; }
             if (!jeat(j, ']')) {
+                /* Quoting is fixed by the first member: a schema that mixes
+                 * "close" and 5 in one enum is a mistake, not a feature, and
+                 * accepting it would need two state machines in parallel. */
+                int quoted = -1;
                 for (;;) {
                     if (p->n_enum >= ND_GR_MAX_ENUM) { *err = "too many enum values"; return -1; }
-                    if (!jstring(j, p->enums[p->n_enum], ND_GR_STRLEN)) {
-                        *err = "non-string enum value"; return -1;
+
+                    skip_ws(j);
+                    if (j->p < j->end && *j->p == '"') {
+                        if (quoted == 0) { *err = "mixed string and number enum"; return -1; }
+                        quoted = 1;
+                        if (!jstring(j, p->enums[p->n_enum], ND_GR_STRLEN)) {
+                            *err = "bad enum string"; return -1;
+                        }
+                    } else {
+                        if (quoted == 1) { *err = "mixed string and number enum"; return -1; }
+                        quoted = 0;
+                        double v;
+                        if (!jnumber(j, &v)) { *err = "non-string enum value"; return -1; }
+                        /* Stored as its decimal text so the prefix matcher can
+                         * constrain a number with the same machine it uses for
+                         * strings - the value arrives bare instead of quoted.
+                         * The values here are whole seconds; a fractional member
+                         * would not round-trip, so it is refused. */
+                        if (v != (double)(long)v || v < 0 || v > 99999) {
+                            *err = "numeric enum member must be a non-negative integer";
+                            return -1;
+                        }
+                        snprintf(p->enums[p->n_enum], ND_GR_STRLEN, "%ld", (long)v);
                     }
+
                     p->n_enum++;
                     if (jeat(j, ',')) continue;
                     if (jeat(j, ']')) break;
                     *err = "malformed enum"; return -1;
                 }
+                p->enum_quoted = (quoted == 1);
             }
         } else if (!strcmp(key, "minimum")) {
             if (!jnumber(j, &p->min)) { *err = "bad minimum"; return -1; }
@@ -230,6 +257,11 @@ static int parse_parameters(jr *j, nd_tool *t, const char **err)
                     if (t->n_props >= ND_GR_MAX_PROPS) { *err = "too many properties"; return -1; }
                     p = &t->props[t->n_props];
                     memset(p, 0, sizeof(*p));
+                    /* memset leaves enum_quoted at 0 (numeric). String is the
+                     * default for an enum with no members at all, and the
+                     * quoted form is what almost every schema uses, so start
+                     * quoted and let a numeric member clear it. */
+                    p->enum_quoted = 1;
                     if (!jstring(j, p->name, ND_GR_STRLEN)) { *err = "bad property name"; return -1; }
                     if (!jeat(j, ':')) { *err = "expected ':'"; return -1; }
                     if (parse_prop(j, p, err) != 0) return -1;
@@ -544,6 +576,20 @@ int nd_gstate_byte(nd_gstate *s, char c)
             return 0;
         case ND_T_INTEGER:
         case ND_T_NUMBER:
+            /* A numeric enum goes straight into the prefix matcher instead of
+             * a value checked against a range afterwards. The enum is the
+             * stronger constraint: `hold: [5,10,20,30]` cannot produce 7 even
+             * though 7 sits inside min/max. An enum whose members are quoted
+             * stays on the string path above, because its value is `"5"`. */
+            if (p->n_enum && !p->enum_quoted) {
+                s->cand = (uint16_t)((1u << p->n_enum) - 1u);
+                s->lit_pos = 0;
+                if (!alt_byte(&s->cand, s->lit_pos, c, p->enums, p->n_enum))
+                    return 0;
+                s->lit_pos++;
+                s->phase = ND_G_VAL_ENUM;
+                return 1;
+            }
             s->num_val = 0;
             s->num_frac = 0;
             s->num_any = 0;
@@ -568,6 +614,29 @@ int nd_gstate_byte(nd_gstate *s, char c)
 
     case ND_G_VAL_ENUM: {
         const nd_prop *p = &t->props[s->prop];
+        /* Two ways to finish, decided by how the enum was declared: a quoted
+         * enum closes on '"', a numeric one has no terminator byte of its own
+         * and closes on the separator that ends the value. */
+        if (!p->enum_quoted) {
+            if (c == ',' || c == '}') {
+                if (alt_finished(s->cand, s->lit_pos, p->enums, p->n_enum) < 0)
+                    return 0;
+                s->seen |= (uint16_t)(1u << s->prop);
+                if (c == ',') {
+                    if (!((((1u << t->n_props) - 1u) & ~s->seen))) return 0;
+                    s->phase = ND_G_NEXT_PROP;
+                    return 1;
+                }
+                if (!all_required_seen(t, s->seen)) return 0;
+                s->phase = ND_G_AFTER_OBJ;
+                return 1;
+            }
+            if (!alt_byte(&s->cand, s->lit_pos, c, p->enums, p->n_enum))
+                return 0;
+            s->lit_pos++;
+            return 1;
+        }
+
         if (c == '"') {
             if (alt_finished(s->cand, s->lit_pos, p->enums, p->n_enum) < 0)
                 return 0;
