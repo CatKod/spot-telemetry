@@ -64,10 +64,12 @@ static struct {
  */
 static void style_bubble(lv_obj_t *obj, bool self)
 {
-    lv_obj_set_style_bg_color(obj, lv_color_hex(self ? 0x1f6fa8 : 0x1e2733), LV_PART_MAIN);
+    /* Light Theme: bong nguoi dung mau Teal (#0F766E), tro ly nen trang vien xam nhat */
+    lv_obj_set_style_bg_color(obj, lv_color_hex(self ? 0x0f766e : 0xffffff), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 12, LV_PART_MAIN);
-    lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(obj, 14, LV_PART_MAIN);
+    lv_obj_set_style_border_width(obj, self ? 0 : 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(obj, lv_color_hex(0xdce4ec), LV_PART_MAIN);
     lv_obj_set_style_pad_all(obj, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_top(obj, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(obj, 10, LV_PART_MAIN);
@@ -198,7 +200,7 @@ static void add_bubble(const char *text, bool self)
     lv_label_set_text(lbl, text);
     lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(lbl, width - 24);
-    lv_obj_set_style_text_color(lbl, lv_color_hex(0xe8eef5), LV_PART_MAIN);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(self ? 0xffffff : 0x0f172a), LV_PART_MAIN);
     lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, LV_PART_MAIN);
     lv_obj_set_pos(lbl, 0, 0);
 
@@ -242,11 +244,13 @@ void chatbot_ui_apply_context(const p4_context_t *ctx)
             continue;
         }
         const bool occupied = (i < ctx->occupied_count) ? ctx->occupied[i] != 0 : false;
-        lv_obj_set_style_bg_color(cell, lv_color_hex(occupied ? 0x8a2f2f : 0x1f7a4c), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(cell, lv_color_hex(occupied ? 0xfef2f2 : 0xecfdf5), LV_PART_MAIN);
+        lv_obj_set_style_border_color(cell, lv_color_hex(occupied ? 0xef4444 : 0x10b981), LV_PART_MAIN);
 
         lv_obj_t *child = lv_obj_get_child(cell, 1); /* nhan "trong"/"co xe" */
         if (child != NULL) {
             lv_label_set_text(child, occupied ? "co xe" : "trong");
+            lv_obj_set_style_text_color(child, lv_color_hex(occupied ? 0x991b1b : 0x065f46), LV_PART_MAIN);
         }
     }
 

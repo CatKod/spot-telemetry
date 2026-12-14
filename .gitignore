@@ -139,10 +139,10 @@ desktop.ini
 # ==========================================
 # EEZ Studio (UI sinh tu tools/eez/)
 # ==========================================
-firmware/esp32-p4-chatbot/ui/*.log
-firmware/esp32-p4-chatbot/ui/*.err
+firmware/**/ui/*.log
+firmware/**/ui/*.err
 # Trang thai editor cua EEZ Studio (vung chon, zoom) — doi moi lan mo, khong
 # phai nguon thiet ke. Nguon that la design.eez-project.
-firmware/esp32-p4-chatbot/ui/*.eez-project-ui-state
+firmware/**/ui/*.eez-project-ui-state
 # Danh sach file EEZ Studio sinh ra — EEZ tu ghi lai moi lan build.
-firmware/esp32-p4-chatbot/ui/src/ui/.eez-project-build
+firmware/**/ui/src/ui/.eez-project-build
