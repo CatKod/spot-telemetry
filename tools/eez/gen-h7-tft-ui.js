@@ -41,6 +41,15 @@ const C = {
     muted: "#64748b",
     white: "#ffffff",
     line: "#dce4ec",
+    /*
+     * Track cua thanh tien trinh — dam hon `line` mot bac.
+     *
+     * Panel ST7796 module nay co gamma khac datasheet: `line` (#dce4ec) tren
+     * nen `surface` (#ffffff) chenh lech chi ~8% do sang, tren panel that gan
+     * nhu khong thay ranh. `track` (#cbd5e1) chenh ~20% — du de thay ranh
+     * nhung van khong la "dai xam dam" nhu ban dung `surfaceSoft` truoc day.
+     */
+    track: "#cbd5e1",
 };
 
 /*
@@ -191,15 +200,29 @@ function btn(text, o) {
     const font = o.font || F.sm;
     const lh = font === F.lg ? LINE_H.lg : (font === F.md ? LINE_H.md : LINE_H.sm);
     if (text !== null) {
-        /* Can giua doc: (bh - lh)/2, lam tron xuong; height = lh + 1 du 1px
-         * cho glyph co descender (g, y, p) khong bi cat. */
-        const top = Math.max(0, Math.floor((bh - lh) / 2));
+        /*
+         * Can giua doc — CO BU CHINH QUANG HOC (optical correction).
+         *
+         * Can giua theo hop (bh - lh)/2 chi dung khi glyph lap day chieu cao
+         * line box. Font tieng Viet ta sinh ra co `.base_line` lon (4 px voi
+         * co 14), nghia la baseline nam o y = lh - 4 = 16 trong hop cao 20:
+         * phan TREN baseline la 16 px (chua du dau mu chong: O-horn, A-breve,
+         * dau huyen/sac), phan DUOI baseline chi 4 px.
+         *
+         * Vi khoi glyph nam lech LEN trong hop, can giua hop se lam mat thuong
+         * thay chu bi day xuong duoi. Tru bot 1 px de bu, va height = lh + 2
+         * de chan tren/duoi deu con cho ma khong cat descender cua "g".
+         *
+         * Day la ly do that cua loi "chu Cong bi tut xuong day nut": ban cu
+         * dung height = lh + 1 va khong tru bu quang hoc.
+         */
+        const top = Math.max(0, Math.floor((bh - lh) / 2) - 1);
         w.children = [
             lab(text, {
                 left: 0,
                 top: top,
                 width: bw,
-                height: lh + 1,
+                height: lh + 2,
                 clickable: false,
                 /* pad 0: theme button mac dinh co pad, label long trong se bi
                  * day xuong them vai px. */
@@ -315,6 +338,16 @@ function topHeader(titleId, title, subId, subtitle, btnLabel, btnId) {
                                 border_width: 1,
                                 border_color: C.brandBorder,
                                 shadow_opa: 0,
+                                /*
+                                 * Padding cua LVGLButtonWidget (theme default
+                                 * dat pad_top/bottom bang nua line height) la
+                                 * thu hai day chu xuong. Dat 0 de `top` tinh
+                                 * trong `btn()` la toa do tuyet doi.
+                                 */
+                                pad_top: 0,
+                                pad_bottom: 0,
+                                pad_left: 0,
+                                pad_right: 0,
                             },
                             PRESSED: { bg_color: C.brand, bg_opa: 255 },
                         },
@@ -408,22 +441,37 @@ function buildDashboard() {
                             top: 14,
                             width: 122,
                             height: 30,
-                            localStyles: box(C.brandSoft, 15, C.brandBorder, 1),
+                            /*
+                             * Badge trang thai cong.
+                             *
+                             * Tuong phan: chu `brand` (#0f766e) tren nen
+                             * `brandSoft` (#e6f4f1) chi chenh ~3.8:1 — du cho
+                             * WCAG AA voi chu lon nhung tren panel ST7796
+                             * (gamma khac datasheet, goc nhin hep) chu mo di
+                             * ro ret. Doi sang `brandDark` (#115e59) tren nen
+                             * trang `surface`: chenh ~9.4:1, va vien dam hon
+                             * de tach badge khoi the trang.
+                             */
+                            localStyles: box(C.surface, 15, C.brand, 1),
                             children: [
                                 id(
                                     lab("CỔNG: ĐÓNG", {
                                         left: 0,
                                         /*
-                                         * height phai >= line_height cua font
-                                         * (F.sm -> 19 px, khong phai 16 nhu
-                                         * Montserrat built-in). Ban cu dat 18
-                                         * nen chan chu "Ổ/Ó" bi cat.
-                                         * top = (30 - 20) / 2 = 5.
+                                         * `top` = (30 - 20) / 2 - 1 = 4.
+                                         *
+                                         * Tru 1 px bu quang hoc: font co
+                                         * `.base_line = 4` nen khoi glyph nam
+                                         * lech LEN trong hop 20 px; can giua
+                                         * hop se lam chu trong tut xuong.
+                                         * height = lh + 2 = 22 de khong cat
+                                         * chan tren cua dau mu (Ổ) lan chan
+                                         * duoi cua descender.
                                          */
-                                        top: 5,
+                                        top: 4,
                                         width: 122,
-                                        height: 20,
-                                        localStyles: txt(C.brand, F.sm, "CENTER"),
+                                        height: 22,
+                                        localStyles: txt(C.brandDark, F.sm, "CENTER"),
                                     }),
                                     "h7_gate_lbl"
                                 ),
@@ -441,24 +489,30 @@ function buildDashboard() {
                             rangeMax: 10,
                             value: 0,
                             /*
-                             * Tuong phan: ban cu dung `surfaceSoft` (#eef2f6)
-                             * cho ranh va `brand` (#0f766e) cho phan lap — tren
-                             * panel ST7796 (goc nhin hep, gamma cua module nay
-                             * khac datasheet) hai mau do gan nhu trung nhau, thanh
-                             * trong nhu mot dai xam.
+                             * Tuong phan tren panel ST7796 that.
                              *
-                             * Doi: ranh `line` (#dce4ec) ro hon, lap `brandDark`
-                             * (#115e59) dam hon, them border de tach ranh khoi nen
-                             * the. Chieu cao 12 -> 14 px cho de nhin.
+                             * Panel nay co gamma khac datasheet: tren nen the
+                             * trang, `line` (#dce4ec) chenh co ~8% do sang —
+                             * gan nhu tang hinh. Doi track sang `track`
+                             * (#cbd5e1, chenh ~20%) de ranh thay duoc ma
+                             * khong thanh "dai xam dam".
+                             *
+                             * Phan lap giu `brandDark` (#115e59): chenh ~7.8:1
+                             * voi track — dam, ro, khong bi hoa trang duoi anh
+                             * sang man hinh.
+                             *
+                             * Border doi tu `brandBorder` (xanh nhat, chin voi
+                             * track) sang `muted` de bao duong bao track ro
+                             * rang hon nua. Chieu cao 14 px.
                              */
                             localStyles: sd({
                                 MAIN: {
                                     DEFAULT: {
-                                        bg_color: C.line,
+                                        bg_color: C.track,
                                         bg_opa: 255,
                                         radius: 7,
                                         border_width: 1,
-                                        border_color: C.brandBorder,
+                                        border_color: C.muted,
                                     },
                                 },
                                 INDICATOR: {
