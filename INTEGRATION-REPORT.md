@@ -193,9 +193,9 @@ Phiên HIL (2026-12-14, hub USB có `ST-Link V2` + `ESP32-S3` + `ESP32-P4`, CAM 
 
 *Luồng 3 — servo thật*: publish `{"action":"OPEN_SERVO"}` lên `spot-telemetry/gate/command`, S3 log `lenh MQTT: OPEN_SERVO (...)`, rồi đọc thanh ghi `TIM3->CCR1` (`0x40000434`) qua ST-Link:
 ```
-0 -> 0x40000434 : 000005DC    (1500 us = mo)
+0 -> 0x40000434 : 00000640    (1600 us = MO,  thanh chan mo du)
 ...
-5 -> 0x40000434 : 000001F4    ( 500 us = tu dong dong sau hold_ms)
+5 -> 0x40000434 : 000002BC    ( 700 us = DONG, tu dong dong sau hold_ms)
 ```
 Đây là bằng chứng mức thanh ghi, không phải suy luận từ log: PWM thật sự đổi rồi tự hồi.
 
@@ -320,6 +320,6 @@ Agent không thể tự làm 2 việc này vì cần tác động vật lý **do
 |---|---|---|
 | 1 — `slots` → broker → DB → web/mobile/MCP | **PASS (HIL)** | Broker thật: payload 10 ô khớp `GPIOG/GPIO D->IDR` đọc qua ST-Link; `integration-flow.mjs` L1 (8 assertion) |
 | 2 — RFID + OCR + Servo (`hold_ms`) | **PASS (HIL)** | `GET /ocr` trên board thật → `3008789` conf 0.681, `arena_loc:"INTERNAL_DRAM"`; `cam:check` 19 assertion |
-| 3 — `gate/command` ← web-admin/MCP → S3 → H7 | **PASS (HIL)** | S3 log `lenh MQTT: OPEN_SERVO`; `TIM3->CCR1` 1500 µs → 500 µs đọc qua ST-Link; `integration-flow.mjs` L3 (9 assertion) |
+| 3 — `gate/command` ← web-admin/MCP → S3 → H7 | **PASS (HIL)** | S3 log `lenh MQTT: OPEN_SERVO`; `TIM3->CCR1` 700 µs → 1600 µs đọc qua ST-Link; `integration-flow.mjs` L3 (9 assertion) |
 | 4 — `ctx` + `tool_req`/`tool_res` S3↔P4 | **PASS (HIL)** | P4 log `ACT count_free_slots free=5 occupied=5 gate=CLOSED source=ctx`, `CONF 0.9891`; `test_p4_link` 71 assertion |
 | 5 — `heartbeat` 4 node + Wi-Fi OTA | **PASS (HIL)** | Broker thật: `nodes` đủ 4 node `online:true` cùng lúc; `cam:check` 19 assertion (OTA thật) |

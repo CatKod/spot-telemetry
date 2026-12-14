@@ -83,19 +83,23 @@ bool servo_is_open(void) { return s_open; }
 
 void servo_set_angle(uint32_t degrees) {
     /*
-     * Kep goc vao dai lam viec (SERVO_SAFE_MIN_DEG..SERVO_SAFE_MAX_DEG).
+     * Quy doi goc DANH NGHIA ra xung, roi kep vao dai phan cung 500..2500 us.
      *
-     * Dai nay la hop cua dai do duoc (30..150) va hai vi tri lam viec DONG/MO:
-     * 0 do (750 us) nam duoi 30 do, nen chi kep theo 30..150 se am tham day
-     * lenh "ve 0 do" thanh 30 do — servo dung sai cho, kho hieu vi khong co loi
-     * nao bao. Xem servo.h phan HIEU CHUAN.
+     * Kep theo gioi han phan cung chu khong theo "dai do duoc 30..150": thang do
+     * goc o day chi la cong cu chan doan (do bang mat, chi gan dung), nen go cua
+     * no khong phai go cua phan cung. Cai chan phai ton trong la 500..2500 us —
+     * ngoai dai do servo ep banh rang vao co cua, ket cung va an dong stall.
+     *
+     * Vi tri DONG/MO that KHONG di qua ham nay (xem servo_init/open/close), nen
+     * sai so cua thang do nay khong lam hong thanh chan.
      */
-    if (degrees < (uint32_t)SERVO_SAFE_MIN_DEG) {
-        degrees = (uint32_t)SERVO_SAFE_MIN_DEG;
-    } else if (degrees > (uint32_t)SERVO_SAFE_MAX_DEG) {
-        degrees = (uint32_t)SERVO_SAFE_MAX_DEG;
+    int32_t pulse = SERVO_PULSE_FOR_ANGLE((int32_t)degrees);
+    if (pulse < SERVO_HW_MIN_PULSE_US) {
+        pulse = SERVO_HW_MIN_PULSE_US;
+    } else if (pulse > SERVO_HW_MAX_PULSE_US) {
+        pulse = SERVO_HW_MAX_PULSE_US;
     }
-    set_pulse_both(SERVO_PULSE_FOR_ANGLE(degrees));
+    set_pulse_both((uint32_t)pulse);
     /* Goc tuong minh khong phai DONG/MO — khong hen gio tu dong. */
     s_open = false;
     s_hold_active = false;

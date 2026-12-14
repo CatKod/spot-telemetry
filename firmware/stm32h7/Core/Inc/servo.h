@@ -6,22 +6,15 @@
  * 20 ms (50 Hz).
  *
  * HIEU CHUAN — so do thuc te tren servo cua du an (2026-12-14):
- *     1000 us ->  30 do
- *     2000 us -> 150 do
- *   => 120 do / 1000 us  =>  0.12 do/us  =>  8.333 us moi do
+ *     DONG:  700 us   (thanh chan dong kin)
+ *     MO:   1600 us   (thanh chan mo du)
  *
- * Hai moc 1000/2000 us la so DO DUOC tren servo nay, khong phai suy dien. Moi
- * goc khac duoc ngoai suy tuyen tinh tu hai moc do qua SERVO_PULSE_FOR_ANGLE():
- *     0 do  -> 1000 - 30*8.333 =  750 us
- *    90 do  -> 1000 + 60*8.333 = 1500 us
+ * Hai con so nay do truc tiep tren phan cung va xac nhan bang mat. Chung la
+ * nguon su that, KHONG phai suy ra tu goc — xem giai thich dai trong phan
+ * HIEU CHUAN ben duoi ve ly do goc do bang mat khong dung duoc lam goc thang do.
  *
- * Vi vay 0 do nam NGOAI dai 1000..2000 us. Do la chu y: goc 0 cua thang do nay
- * la mot mep hanh trinh, khong phai "mep an toan" cua dai xung chuan. Xem
- * SERVO_HW_MIN_PULSE_US ben duoi de biet gioi han cung.
- *
- * Voi thanh chan, 90 do du de mo: dat DONG = 0 do, MO = 90 do (xem
- * SERVO_ANGLE_CLOSED_DEG / SERVO_ANGLE_OPEN_DEG). Neu can chinh vi tri, doi hai
- * so do — khong phai dong vao con so microsecond nao.
+ * Thang do goc (SERVO_PULSE_FOR_ANGLE) chi con la cong cu chan doan, khong dung
+ * de tinh vi tri lam viec.
  *
  * NGUON: servo phai lay 5V tu nguon ngoai (>= 2A, co tu 470..1000 uF sat chan
  *   servo) va noi chung GND voi STM32H7. Xem docs/pinout-diagram.md.
@@ -39,84 +32,59 @@ extern "C" {
 /*
  * ==================== HIEU CHUAN SERVO ====================
  *
- * So do tren servo that (2026-12-14): 1000 us -> 30 do, 2000 us -> 150 do.
- *   => 1000 us / 120 do  <=>  8 us moi do
+ * NGUON SU THAT LA XUNG, KHONG PHAI GOC.
  *
- * Hai so nay la ANCHOR — da do bang tay tren servo nay, khong duoc suy dien lai.
- * Moi goc khac deu ngoai suy tu chung, ke ca 0 do (750 us) nam ngoai dai do.
+ * Ly do: hai lan do goc bang mat tren cung servo nay lech nhau 15-20 do
+ * (1000 us -> 30 do, nhung 750 us -> 15 do; 1500 us -> 110 do). Goc uoc luong
+ * bang mat khong du chinh xac de lam goc cua thang do. Con xung thi doc duoc
+ * chinh xac tu thanh ghi, va vi tri thanh chan thi xac nhan duoc dut khoat
+ * bang mat ("dong kin" / "mo du").
  *
- * Doi so do nay neu thay servo: giu 1000 us (muc thap nhat) va 2000 us (muc
- * cao nhat) da do duoc, roi suy ra so do tuong ung.
+ * Vi vay hai vi tri lam viec duoi day la SO DO XUNG, da xac nhan truc tiep
+ * tren phan cung (2026-12-14):
  *
- * Dung so NGUYEN co y: preprocessor #if ben duoi khong tinh duoc so thuc, nen
- * moi thu phai la so nguyen de kiem tra luc bien dich van hoat dong.
+ *     700 us  ->  thanh chan DONG KIN
+ *    1600 us  ->  thanh chan MO DU
+ *
+ * Doi so nay la doi vi tri lam viec. Khong suy ra tu goc, khong quy doi.
  */
-#define SERVO_MIN_PULSE_US 1000 /* ANCHOR do duoc — ung voi ANGLE_AT_MIN */
-#define SERVO_MAX_PULSE_US 2000 /* ANCHOR do duoc — ung voi ANGLE_AT_MAX */
-#define SERVO_ANGLE_AT_MIN 30   /* Goc servo tra ve khi xung = 1000 us */
-#define SERVO_ANGLE_AT_MAX 150  /* Goc servo tra ve khi xung = 2000 us */
+#ifndef SERVO_PULSE_CLOSED_US
+#define SERVO_PULSE_CLOSED_US 700
+#endif
+
+#ifndef SERVO_PULSE_OPEN_US
+#define SERVO_PULSE_OPEN_US 1600
+#endif
 
 /*
- * Gioi han CUNG cua phan cung — khac voi dai do o tren.
+ * Thang do goc DANH NGHIA — chi de chan doan (`servo_set_angle`), khong dung
+ * de tinh vi tri lam viec.
+ *
+ * Hai moc nay do bang mat nen chi gan dung. Vi tri DONG/MO that o tren KHONG
+ * di qua thang do nay, nen sai so cua no khong lam hong thanh chan.
+ */
+#define SERVO_NOMINAL_LO_PULSE_US 1000
+#define SERVO_NOMINAL_LO_ANGLE_DEG 30
+#define SERVO_NOMINAL_HI_PULSE_US 2000
+#define SERVO_NOMINAL_HI_ANGLE_DEG 150
+
+/*
+ * Gioi han CUNG cua phan cung.
  *
  * Ngoai 500..2500 us la vung servo tieu chuan khong con hieu la lenh (mot so
- * loai con ep banh rang vao co cua -> ket cung, an dong stall). 0 do = 750 us
- * va 90 do = 1500 us deu nam trong dai nay nen an toan.
- *
- * Dung khi thay servo khac dai hanh trinh: neu hieu chuan moi day pulse ra
- * ngoai 500..2500 thi #error ben duoi chan ngay — dung de no ra toi phan cung.
+ * loai con ep banh rang vao co cua -> ket cung, an dong stall, keu "tach tach"
+ * trong khi truc khong nhuc nhich). Loi nay tung ton mot buoi debug vi o muc
+ * thanh ghi moi thu deu dung 50 Hz — thu sai duy nhat la con so pulse.
  */
 #define SERVO_HW_MIN_PULSE_US 500
 #define SERVO_HW_MAX_PULSE_US 2500
 
-/**
- * Goc (do) cho thanh chan DONG — 0 do = 750 us (ngoai suy tu anchor o tren).
- * Doi so nay de chinh vi tri dong, khong phai dong vao microsecond.
- */
-#ifndef SERVO_ANGLE_CLOSED_DEG
-#define SERVO_ANGLE_CLOSED_DEG 0
-#endif
-
-/**
- * Goc (do) cho thanh chan MO — 90 do = 1500 us.
- *
- * 90 do la du de mo thanh chan, va con cach moc do duoc 150 do (2000 us) mot
- * khoang rong 500 us, nen khong bao gio cham vao vung sat mep tren.
- */
-#ifndef SERVO_ANGLE_OPEN_DEG
-#define SERVO_ANGLE_OPEN_DEG 90
-#endif
-
-/** Doi goc (do) ra do rong xung (us) — so nguyen, dung duoc ca trong #if. */
+/** Doi goc danh nghia (do) ra xung (us) — so nguyen, dung duoc ca trong #if. */
 #define SERVO_PULSE_FOR_ANGLE(deg)                                            \
-    (SERVO_MIN_PULSE_US +                                                     \
-     ((deg) - SERVO_ANGLE_AT_MIN) *                                           \
-         (SERVO_MAX_PULSE_US - SERVO_MIN_PULSE_US) /                          \
-         (SERVO_ANGLE_AT_MAX - SERVO_ANGLE_AT_MIN))
-
-/** Xung (us) tuong ung vi tri DONG — tinh san luc bien dich (0 do = 750 us). */
-#define SERVO_PULSE_CLOSED_US SERVO_PULSE_FOR_ANGLE(SERVO_ANGLE_CLOSED_DEG)
-/** Xung (us) tuong ung vi tri MO — tinh san luc bien dich (90 do = 1500 us). */
-#define SERVO_PULSE_OPEN_US SERVO_PULSE_FOR_ANGLE(SERVO_ANGLE_OPEN_DEG)
-
-/*
- * Dai lam viec ma `servo_set_angle()` chap nhan.
- *
- * La HOP cua dai do duoc (30..150) va hai vi tri DONG/MO, vi DONG = 0 do nam
- * duoi 30 do. Tinh san o day bang #if de than ham khong con nhanh re nhanh.
- * Khong kem phu dinh: #if khong tinh duoc dieu kien "nho hon" cua macro khac.
- */
-#if (SERVO_ANGLE_CLOSED_DEG) < (SERVO_ANGLE_AT_MIN)
-#define SERVO_SAFE_MIN_DEG SERVO_ANGLE_CLOSED_DEG
-#else
-#define SERVO_SAFE_MIN_DEG SERVO_ANGLE_AT_MIN
-#endif
-
-#if (SERVO_ANGLE_OPEN_DEG) > (SERVO_ANGLE_AT_MAX)
-#define SERVO_SAFE_MAX_DEG SERVO_ANGLE_OPEN_DEG
-#else
-#define SERVO_SAFE_MAX_DEG SERVO_ANGLE_AT_MAX
-#endif
+    (SERVO_NOMINAL_LO_PULSE_US +                                              \
+     ((deg) - SERVO_NOMINAL_LO_ANGLE_DEG) *                                   \
+         (SERVO_NOMINAL_HI_PULSE_US - SERVO_NOMINAL_LO_PULSE_US) /            \
+         (SERVO_NOMINAL_HI_ANGLE_DEG - SERVO_NOMINAL_LO_ANGLE_DEG))
 
 /*
  * Chan sai gia tri ngay luc bien dich.
@@ -126,9 +94,6 @@ extern "C" {
  * truc khong nhuc nhich. Loi nay tung ton mot buoi debug vi o muc thanh ghi moi
  * thu deu dung (PSC, ARR, CCR, GPIO AF deu chuan 50 Hz) — thu sai duy nhat la
  * con so pulse.
- *
- * Kiem tra theo gioi han CUNG 500..2500 us, khong theo dai do 1000..2000:
- * 0 do = 750 us nam ngoai dai do nhung van trong dai phan cung hieu duoc.
  */
 #if (SERVO_PULSE_CLOSED_US < SERVO_HW_MIN_PULSE_US) ||                        \
     (SERVO_PULSE_CLOSED_US > SERVO_HW_MAX_PULSE_US)
@@ -141,8 +106,8 @@ extern "C" {
 #if (SERVO_PULSE_OPEN_US == SERVO_PULSE_CLOSED_US)
 #error "MO va DONG phai khac nhau, neu khong thanh chan khong bao gio nhuc nhich."
 #endif
-#if (SERVO_ANGLE_OPEN_DEG <= SERVO_ANGLE_CLOSED_DEG)
-#error "Goc MO phai lon hon goc DONG (chieu quay cua thanh chan)."
+#if (SERVO_PULSE_OPEN_US < SERVO_PULSE_CLOSED_US)
+#error "MO phai co xung lon hon DONG (chieu quay cua thanh chan)."
 #endif
 
 /** Thoi gian giu mo truoc khi tu dong dong lai (ms) — 0 = giu mai. */
@@ -169,16 +134,16 @@ bool servo_tick(void);
 bool servo_is_open(void);
 
 /**
- * Quay servo den goc bat ky (do), tu dong kep vao dai lam viec.
+ * Quay servo den goc danh nghia bat ky (do) — CHI DE CHAN DOAN.
  *
- * Dai lam viec la hop cua dai do duoc (30..150) va hai vi tri DONG/MO — hien
- * tai la 0..150, vi DONG = 0 do nam duoi 30 do. Xem servo.h phan HIEU CHUAN.
+ * Vi tri DONG/MO that dung truc tiep SERVO_PULSE_CLOSED_US / _OPEN_US, khong
+ * di qua ham nay. Ham nay quy doi qua thang do goc danh nghia (do bang mat nen
+ * chi gan dung) va tu kep vao dai 500..2500 us cua phan cung.
  *
- * Dung khi can chinh vi tri lap dat (vi du thanh chan can 20 do moi dong kin),
- * hoac khi hieu chuan servo moi. Khong dat hen gio tu dong — servo giu goc nay
- * cho den khi co lenh khac.
+ * Dung khi can thu mot goc bat ky tren ban trong luc hieu chuan. Khong dat hen
+ * gio tu dong — servo giu goc nay cho den khi co lenh khac.
  *
- * @param degrees Goc trong dai lam viec (ngoai dai bi kep ve mep).
+ * @param degrees Goc danh nghia (ngoai dai phan cung bi kep ve mep).
  */
 void servo_set_angle(uint32_t degrees);
 

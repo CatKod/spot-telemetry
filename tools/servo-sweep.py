@@ -193,9 +193,9 @@ def main() -> int:
         print("\nDa dung giua duong (Ctrl+C).")
         return 130
 
-    # Tra ve vi tri dong de servo khong bi giu o goc la.
-    print("\nTra servo ve vi tri dong (1000 us).")
-    set_pulse(cli, 1000)
+    # Tra ve vi tri dong that cua thanh chan (700 us — xem servo.h).
+    print("\nTra servo ve vi tri DONG (700 us).")
+    set_pulse(cli, 700)
     return 0
 
 

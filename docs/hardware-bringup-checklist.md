@@ -45,52 +45,48 @@ test bằng Arduino**.
 Sau khi tháo ra xoay nhẹ trục bằng tay, servo chạy lại bình thường
 (2026-12-14 17:16, `CCR1` chuyển `0x7D0` = 2000 µs = vị trí MỞ và trục quay thật).
 
-### 1.1c. Hiệu chuẩn góc servo (đo 2026-12-14)
+### 1.1c. Hiệu chuẩn servo (đo 2026-12-14)
 
-Sau khi servo chạy lại, đo trực tiếp bằng cách ghi `CCR1` qua SWD:
+Sau khi servo chạy lại, đo trực tiếp bằng cách ghi `CCR1` qua SWD. Hai **mốc thô**
+đọc được trên bảng chia độ:
 
-| Xung | Góc thực tế |
+| Xung | Góc ước lượng bằng mắt |
 | :--- | :--- |
-| `1000 µs` | `30°` |
-| `2000 µs` | `150°` |
+| `1000 µs` | `≈30°` |
+| `2000 µs` | `≈150°` |
 
-→ **Servo này là loại hành trình 120°, không phải 180°.** Độ dốc
-`120° / 1000 µs = 0.12 °/µs` (`≈ 8 µs mỗi độ`).
+Trông như servo hành trình `120°` (`≈8 µs` mỗi độ), nhưng **đừng tin con số này**:
+khi thử `750 µs` thì quan sát được `≈15°` chứ không phải `0°`, và `1500 µs` cho
+`≈110°` chứ không phải `90°`. Tức cùng một servo, hai lần đọc góc lệch nhau
+`15–20°` — sai số của mắt lớn hơn sai số cần đo.
 
-Hệ quả: thang đo `0..150°` cần dải xung `750..2000 µs` — `0°` **nằm ngoài** dải
-`1000–2000 µs` hay dùng, nhưng vẫn trong dải phần cứng hiểu được (`500..2500 µs`).
-Firmware vì thế kiểm tra theo dải phần cứng, không theo dải đo được.
+Đó là lý do **vị trí làm việc được chốt bằng xung, không bằng góc** (bảng ngay
+bên dưới). Xung đọc từ thanh ghi là số chính xác; "thanh chắn đóng kín" và "mở đủ"
+là trạng thái xác nhận dứt khoát được; còn "góc 90°" chỉ là ước lượng.
+
+`SERVO_PULSE_FOR_ANGLE()` không đi qua vị trí làm việc — nó chỉ phục vụ chẩn đoán,
+và không có `#error` nào phụ thuộc vào nó.
 
 **Vị trí thanh chắn chốt như sau:**
 
-| Vị trí | Góc | Xung | `CCR1` |
+| Vị trí | Xung | `CCR1` | Xác nhận |
 | :--- | :--- | :--- | :--- |
-| ĐÓNG | `0°` | `750 µs` | `0x2EE` |
-| MỞ | `90°` | `1500 µs` | `0x5DC` |
+| ĐÓNG | `700 µs` | `0x2BC` | thanh chắn đóng kín |
+| MỞ | `1600 µs` | `0x640` | thanh chắn mở đủ |
 
-`0°` = `1000 − 30×8.333 = 750 µs`; `90°` = `1000 + 60×8.333 = 1500 µs`. Cả hai đều
-nằm trong dải `500..2500 µs` mà servo tiêu chuẩn hiểu là lệnh.
-
-Vì sao MỞ `90°` chứ không phải `150°`: `150°` cần `2000 µs`, sát mép đo được;
-sai số cơ khí + sai số duty IC đẩy vượt mép là kẹt lại. `90°` còn cách `500 µs`,
-và đã đủ mở thanh chắn.
-
-**Cách chỉnh góc** — sửa đúng một con số trong `firmware/stm32h7/Core/Inc/servo.h`:
+**Cách chỉnh vị trí** — sửa đúng một con số trong `firmware/stm32h7/Core/Inc/servo.h`:
 
 ```c
-#define SERVO_ANGLE_CLOSED_DEG 0    /* ĐÓNG */
-#define SERVO_ANGLE_OPEN_DEG   90   /* MỞ   */
+#define SERVO_PULSE_CLOSED_US 700    /* ĐÓNG */
+#define SERVO_PULSE_OPEN_US   1600   /* MỞ   */
 ```
 
-Xung tự suy ra qua `SERVO_PULSE_FOR_ANGLE()`; `#error` chặn ngay lúc biên dịch nếu
-xung rơi ra ngoài dải phần cứng `500..2500 µs`. `servo_set_angle()` kẹp vào **hợp**
-của dải đo được (`30..150`) và hai vị trí ĐÓNG/MỞ — hiện là `0..150`, nên lệnh
-"về `0°`" không bị âm thầm đẩy thành `30°`. Muốn chạy thử một góc bất kỳ:
-`servo_set_angle(45);`.
+`#error` chặn ngay lúc biên dịch nếu xung rơi ra ngoài dải phần cứng `500..2500 µs`,
+hoặc nếu MỞ không lớn hơn ĐÓNG. Muốn chạy thử một góc danh nghĩa bất kỳ:
+`servo_set_angle(45);` — hàm này kẹp theo dải phần cứng, không theo thang độ.
 
 Kiểm tra số học không cần board: `node tools/test-firmware.mjs` có suite
-`stm32h7_servo_calibration`, chặn cả bốn giá trị `1000/2000` (hai mốc đo) và
-`750/1500` (hai vị trí làm việc).
+`stm32h7_servo_calibration`, chặn `700/1600` (hai vị trí làm việc) và cự ly `900 µs`.
 
 **Bài học cho lần sau — thứ tự chẩn đoán servo (từ rẻ đến đắt):**
 
