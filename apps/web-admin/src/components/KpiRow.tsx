@@ -5,7 +5,6 @@ export interface KpiRowProps {
   freeCount: number;
   totalSlots: number;
   events: GateEvent[];
-  fallbackCount: number;
 }
 
 export function KpiRow({
@@ -13,7 +12,6 @@ export function KpiRow({
   freeCount,
   totalSlots,
   events,
-  fallbackCount,
 }: KpiRowProps) {
   const occupiedCount = slots.filter((slot) => slot.status === 'OCCUPIED').length;
   const maintenanceCount = slots.filter(
@@ -61,19 +59,13 @@ export function KpiRow({
         </p>
       </article>
 
-      <article
-        className={`kpi-tile ${fallbackCount > 0 ? 'kpi-tile--alert' : 'kpi-tile--events'}`}
-      >
+      <article className="kpi-tile kpi-tile--events">
         <span className="kpi-label">Sự kiện cổng gần đây</span>
         <div className="kpi-value-row">
           <strong className="kpi-value tabular">{events.length}</strong>
           <span className="kpi-unit">lượt</span>
         </div>
-        <p className="kpi-note">
-          {fallbackCount > 0
-            ? `${fallbackCount} lượt đang chờ xử lý thủ công`
-            : 'Không có cảnh báo chờ xử lý'}
-        </p>
+        <p className="kpi-note">Tổng lượt xe vào / ra đã ghi nhận tại cổng</p>
       </article>
     </section>
   );

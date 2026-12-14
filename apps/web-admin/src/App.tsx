@@ -4,13 +4,11 @@ import {
   createHttpGateCommandTransport,
   getBrowserClient,
   loadAdminDashboard,
-  pickFallbackQueue,
 } from './lib/data.ts';
 import { useTheme } from './lib/theme.ts';
 import { ThemeToggle } from './components/ThemeToggle.tsx';
 import { DeviceHealth } from './components/DeviceHealth.tsx';
 import { EventLog } from './components/EventLog.tsx';
-import { FallbackQueue } from './components/FallbackQueue.tsx';
 import { KpiRow } from './components/KpiRow.tsx';
 import { RfidCards } from './components/RfidCards.tsx';
 import { ServoControl } from './components/ServoControl.tsx';
@@ -116,7 +114,6 @@ export default function App() {
   const slots = overview?.slots ?? [];
   const events = dashboard?.events ?? [];
   const devices = dashboard?.devices ?? [];
-  const fallbackCount = useMemo(() => pickFallbackQueue(events).length, [events]);
 
   return (
     <div className="app-shell">
@@ -133,7 +130,7 @@ export default function App() {
           <div>
             <h1 className="app-title">Điều hành Spot Telemetry</h1>
             <p className="app-subtitle">
-              Giám sát 10 ô đỗ, hàng đợi fallback ESP32-CAM, thanh chắn Servo và 4 bo mạch MCU
+              Giám sát 10 ô đỗ, lịch sử ra/vào cổng, thanh chắn Servo và 4 bo mạch MCU
             </p>
           </div>
         </div>
@@ -209,7 +206,6 @@ export default function App() {
               freeCount={overview?.freeCount ?? 0}
               totalSlots={overview?.totalSlots ?? 10}
               events={events}
-              fallbackCount={fallbackCount}
             />
 
             <SlotGrid
@@ -220,12 +216,6 @@ export default function App() {
 
             <div className="workspace-grid">
               <div className="workspace-main">
-                <FallbackQueue
-                  events={events}
-                  transport={gateTransport}
-                  onResolved={handleDataChanged}
-                />
-
                 <EventLog events={events} />
               </div>
 
