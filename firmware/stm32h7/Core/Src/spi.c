@@ -93,15 +93,45 @@ void MX_SPI2_Init(void)
   hspi2.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi2.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
   hspi2.Init.CRCPolynomial = 0x0;
-  hspi2.Init.NSSPMode = SPI_NSS_PULSE_ENABLE;
+  /*
+   * NSSP_PULSE_DISABLE: NSS dieu khien bang phan mem (SPI_NSS_SOFT) nen xung
+   * NSSP khong co tac dung ma con co the tao mot xung ngang tren duong NSS
+   * vat ly — panel ST7796 khong phan biet duoc do la xung CS hay mot canh CS.
+   */
+  hspi2.Init.NSSPMode = SPI_NSS_PULSE_DISABLE;
   hspi2.Init.NSSPolarity = SPI_NSS_POLARITY_LOW;
+  /*
+   * 01DATA la muc AN TOAN NHAT chong underrun tren H7: co TXP (va request
+   * DMA) duoc bao ngay khi FIFO con 1 slot trong, tuc la nap lai som nhat.
+   * Nang len 04DATA se giam so lan DMA request nhung tang nguy co FIFO can
+   * giua burst — dung hien tuong "vet gach ngang cat qua chu".
+   */
   hspi2.Init.FifoThreshold = SPI_FIFO_THRESHOLD_01DATA;
   hspi2.Init.TxCRCInitializationPattern = SPI_CRC_INITIALIZATION_ALL_ZERO_PATTERN;
   hspi2.Init.RxCRCInitializationPattern = SPI_CRC_INITIALIZATION_ALL_ZERO_PATTERN;
   hspi2.Init.MasterSSIdleness = SPI_MASTER_SS_IDLENESS_00CYCLE;
   hspi2.Init.MasterInterDataIdleness = SPI_MASTER_INTERDATA_IDLENESS_00CYCLE;
   hspi2.Init.MasterReceiverAutoSusp = SPI_MASTER_RX_AUTOSUSP_DISABLE;
-  hspi2.Init.MasterKeepIOState = SPI_MASTER_KEEP_IO_STATE_DISABLE;
+  /*
+   * =====================================================================
+   *  KEEP_IO_STATE_ENABLE — day la ban sua goc cua loi "bet dai mau"
+   * =====================================================================
+   *
+   * RM0468 (SPI_CFG2.AFCNTR): "0: Alternate function under SPI control;
+   * 1: Alternate function not under SPI control (kept when SPI disabled)".
+   *
+   * Voi DISABLE, moi lan `SPI_CloseTransfer()` goi `__HAL_SPI_DISABLE()` thi
+   * SCK/MOSI/MISO bi nha ve trang thai THA NOI cho toi transaction ke tiep.
+   * Mot `flush_cb` gui 6 transaction rieng (CASET, 4 byte caset, RASET,
+   * 4 byte raset, RAMWR, roi DMA) => 6 lan duong SCK tha noi tren day
+   * jumper breadboard dai. Dien ap mo coi tren chan SCK + GPIO slewrate
+   * VERY_HIGH tao ringing, panel latch canh gia -> dai mau cam-do /
+   * tim-magenta / xanh-lo xuat hien roi lan ve sau lai mat.
+   *
+   * Doi sang ENABLE: AF giu nguyen trang thai dieu khien giua cac lan
+   * SPI bat/tat, khong con cua so tha noi nao. Khong anh huong giao thuc.
+   */
+  hspi2.Init.MasterKeepIOState = SPI_MASTER_KEEP_IO_STATE_ENABLE;
   hspi2.Init.IOSwap = SPI_IO_SWAP_DISABLE;
   if (HAL_SPI_Init(&hspi2) != HAL_OK)
   {
@@ -180,7 +210,17 @@ void HAL_SPI_MspInit(SPI_HandleTypeDef* spiHandle)
     GPIO_InitStruct.Pin = GPIO_PIN_13|GPIO_PIN_14|GPIO_PIN_15;
     GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    /*
+     * MEDIUM, khong phai VERY_HIGH.
+     *
+     * Tren H7 o VOS1: LOW ~ 8 MHz, MEDIUM ~ 50 MHz, HIGH ~ 100 MHz,
+     * VERY_HIGH ~ 200 MHz (slewrate). SCK thuc te chi 12 MHz
+     * (192 MHz SPI123CLK / 16), nen VERY_HIGH chi mua them ringing tren
+     * day jumper ~20 cm: canh len qua doc gay overshoot/undershoot vuot
+     * VIL/VIH cua ST7796, panel latch sai mot vai bit o dau moi burst.
+     * MEDIUM van du bien do va duoc 50 MHz — thua suc cho 12 MHz.
+     */
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_MEDIUM;
     GPIO_InitStruct.Alternate = GPIO_AF5_SPI2;
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
