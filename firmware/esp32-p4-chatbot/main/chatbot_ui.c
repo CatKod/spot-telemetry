@@ -257,6 +257,25 @@ void chatbot_ui_apply_context(const p4_context_t *ctx)
     lv_snprintf(buf, sizeof(buf), "Cho trong: %d/%d", ctx->free_slots, P4_MAX_SLOTS);
     lv_label_set_text(objects.slots_sub, buf);
 
+    if (objects.slots_bar != NULL) {
+        int occupied_total = P4_MAX_SLOTS - ctx->free_slots;
+        if (occupied_total < 0) occupied_total = 0;
+        if (occupied_total > P4_MAX_SLOTS) occupied_total = P4_MAX_SLOTS;
+        lv_bar_set_value(objects.slots_bar, occupied_total, LV_ANIM_OFF);
+    }
+
+    lv_obj_t *recents[3] = { objects.recent_1, objects.recent_2, objects.recent_3 };
+    for (int i = 0; i < 3; i++) {
+        if (recents[i] == NULL) {
+            continue;
+        }
+        if (i < ctx->recent_in_count && ctx->recent_in[i][0] != '\0') {
+            lv_label_set_text(recents[i], ctx->recent_in[i]);
+        } else {
+            lv_label_set_text(recents[i], "--");
+        }
+    }
+
     /* --- bang cau hinh --- */
     lv_snprintf(buf, sizeof(buf), "%d", P4_MAX_SLOTS);
     lv_label_set_text(objects.set_slots, buf);
@@ -321,6 +340,19 @@ static void on_input_focus(lv_event_t *e)
     lv_keyboard_set_mode(s_ui.keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
 }
 
+/** Su kien: chuyen man giua Chat <-> Ban do bai do. */
+static void on_nav_slots(lv_event_t *e)
+{
+    (void)e;
+    loadScreen(SCREEN_ID_SLOTS);
+}
+
+static void on_nav_chat(lv_event_t *e)
+{
+    (void)e;
+    loadScreen(SCREEN_ID_CHAT);
+}
+
 /* --------------------------------------------------------------- khoi tao */
 
 /** Tao ban phim ao phu toan man (an mac dinh) — LVGL 9 dung lv_keyboard. */
@@ -346,16 +378,29 @@ void chatbot_ui_init(void)
     memset(&s_ui.ctx, 0, sizeof(s_ui.ctx));
     s_ui.ctx.free_slots = P4_MAX_SLOTS;
 
-    /* Xoa bong bong mau do generator sinh ra de tu ve theo du lieu that. */
+    ui_init();
+    s_ui.ready = true;
+
+    /* Xoa 3 bong bong mau do generator sinh ra (phai goi SAU ui_init()). */
     if (objects.chat_list != NULL) {
         lv_obj_clean(objects.chat_list);
     }
 
-    ui_init();
-    s_ui.ready = true;
-
-    lv_obj_add_event_cb(objects.btn_send, (lv_event_cb_t)on_send, LV_EVENT_CLICKED, NULL);
-    lv_obj_add_event_cb(objects.chat_input, (lv_event_cb_t)on_input_focus, LV_EVENT_FOCUSED, NULL);
+    if (objects.btn_send != NULL) {
+        lv_obj_add_event_cb(objects.btn_send, (lv_event_cb_t)on_send, LV_EVENT_CLICKED, NULL);
+    }
+    if (objects.chat_input != NULL) {
+        lv_obj_add_event_cb(objects.chat_input, (lv_event_cb_t)on_input_focus, LV_EVENT_FOCUSED, NULL);
+    }
+    if (objects.nav_slots != NULL) {
+        lv_obj_add_event_cb(objects.nav_slots, (lv_event_cb_t)on_nav_slots, LV_EVENT_CLICKED, NULL);
+    }
+    if (objects.nav_chat != NULL) {
+        lv_obj_add_event_cb(objects.nav_chat, (lv_event_cb_t)on_nav_chat, LV_EVENT_CLICKED, NULL);
+    }
+    if (objects.nav_chat_settings != NULL) {
+        lv_obj_add_event_cb(objects.nav_chat_settings, (lv_event_cb_t)on_nav_chat, LV_EVENT_CLICKED, NULL);
+    }
 
     create_keyboard();
 
