@@ -53,7 +53,38 @@
 #define LV_USE_OS LV_OS_NONE
 
 /*==================== RENDERING ====================*/
-#define LV_DRAW_BUF_STRIDE_ALIGN 4
+/*
+ * LV_DRAW_BUF_STRIDE_ALIGN = 2 — KHONG PHAI 4. Day la ban va cho loi "xo
+ * cheo" (diagonal shearing) tren board, khong phai cau hinh cho dep.
+ *
+ * =====================================================================
+ *  CO CHE GAY LOI (doc trong ma nguon LVGL 9.2.2, khong suy doan)
+ * =====================================================================
+ *
+ * `lv_draw_buf_width_to_stride()` (src/draw/lv_draw_buf.c:623) tinh:
+ *
+ *     width_byte = w * bpp / 8;
+ *     stride     = LV_ROUND_UP(width_byte, LV_DRAW_BUF_STRIDE_ALIGN);
+ *
+ * Voi RGB565 (2 byte/pixel):
+ *   w chan  -> w*2 chia het 4 -> stride = w*2        -> KHONG padding
+ *   w le    -> w*2 = 4k+2     -> stride = w*2 + 2    -> PADDING 2 byte moi dong
+ *
+ * LVGL ve vao buffer theo `stride`, tuc moi dong cach nhau `stride` byte.
+ * Nhung `disp_flush()` cu gui lien mach `w*h*2` byte — no khong biet co
+ * padding. Ket qua: dong thu i bi day lech `i*2` byte -> hinh bi truot cheo
+ * sang phai, dung nhu quan sat tren man hinh.
+ *
+ * Trieu chung khop chinh xac: vung TINH (mot lan ve, rong chan 296/268 px)
+ * dung thang; vung DONG (LVGL gop nhieu dirty-rect thanh hinh chu nhat rong
+ * LE) bi xo cheo — label "10 / 10", khung "CỔNG: ĐÓNG", chu "Có xe" cua o 04
+ * tran sang o 05.
+ *
+ * Voi ALIGN = 2 thi `w*2` LUON la boi so cua 2 -> stride luon = w*2 -> khong
+ * bao gio co padding. `disp_flush()` van giu them nhanh kiem tra stride de
+ * bao ve khoi regression neu ai doi gia tri nay sau nay.
+ */
+#define LV_DRAW_BUF_STRIDE_ALIGN 2
 #define LV_DRAW_BUF_ALIGN 4
 #define LV_USE_DRAW_SW 1
 #define LV_DRAW_SW_SUPPORT_RGB565 1

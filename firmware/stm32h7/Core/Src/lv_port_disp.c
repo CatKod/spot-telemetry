@@ -92,6 +92,13 @@ volatile uint32_t g_disp_flush_bytes_total;
 volatile uint32_t g_disp_flush_bytes_max;
 volatile uint32_t g_disp_fallback_count;
 volatile uint32_t g_disp_dma_error_count;
+/*
+ * Dem so lan phai gui theo tung dong vi LVGL chen padding (stride > w*2).
+ * Binh thuong PHAI LA 0 — khac 0 nghia la `LV_DRAW_BUF_STRIDE_ALIGN` trong
+ * `lv_conf.h` dang lam tron len va duong DMA thang bi bo qua (vẫn đúng màu
+ * nhưng chậm hơn nhiều).
+ */
+volatile uint32_t g_disp_stride_pad_count;
 
 /* Vung pixel hien tai cua LVGL (da cat theo man). */
 static int32_t s_area_x1;
@@ -185,6 +192,29 @@ static void disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_ma
                       (int)(s_area_y2 - s_area_y1 + 1), px_map);
         lv_display_flush_ready(s_disp);
         return;
+    }
+
+    /*
+     * Chan cuoi chong "xo cheo": LVGL co the chen PADDING vao cuoi moi dong
+     * khi `header.stride > w * 2` (xem `lv_draw_buf_width_to_stride()`).
+     * `lv_conf.h` da dat `LV_DRAW_BUF_STRIDE_ALIGN 2` nen stride luon = w*2;
+     * giu nhanh nay de neu ai doi ALIGN thi man hinh van dung thay vi xo
+     * cheo trong im lang.
+     */
+    {
+        uint32_t area_w = (uint32_t)(area->x2 - area->x1 + 1);
+        uint32_t area_h = (uint32_t)(area->y2 - area->y1 + 1);
+        uint32_t stride = lv_draw_buf_width_to_stride(area_w, LV_COLOR_FORMAT_RGB565);
+        if (stride != area_w * 2u) {
+            g_disp_stride_pad_count++;
+            for (uint32_t row = 0; row < area_h; row++) {
+                tft_blit_area((int)s_area_x1, (int)s_area_y1 + (int)row, (int)area_w, 1,
+                              px_map + (size_t)row * stride);
+            }
+            g_disp_flush_count++;
+            lv_display_flush_ready(s_disp);
+            return;
+        }
     }
 
     /* Mo cua so ghi, CS giu THAP khi ham nay tra ve. */
