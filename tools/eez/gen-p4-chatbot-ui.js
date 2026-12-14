@@ -350,141 +350,97 @@ function header(pfx, title, subtitle, btnLabel, btnId) {
 /* ------------------------------------------------------------- man chat */
 
 function buildChat() {
-    const TOP = 82;
-    const INPUT_H = 82;
-    const LIST_H = LCD_H - INPUT_H - TOP - 10;
-
-    const demo = [
-        ["Chao ban. Hoi toi ve cho trong hoac vi tri xe cua ban.", false, 12],
-        ["Con bao nhieu cho trong?", true, 84],
-        ["Hien con 7/10 cho trong tai bai.", false, 148],
-    ].map(function (it) {
-        const mine = it[1];
-        const bw = 310;
-        const bh = 58;
-        return id(
-            cont({
-                left: mine ? LCD_W - 32 - bw : 12,
-                top: it[2],
-                width: bw,
-                height: bh,
-                localStyles: sd({
-                    MAIN: {
-                        DEFAULT: {
-                            bg_color: mine ? C.brand : C.surface,
-                            bg_opa: 255,
-                            radius: 14,
-                            border_width: mine ? 0 : 1,
-                            border_color: C.line,
-                            pad_top: 10,
-                            pad_bottom: 10,
-                            pad_left: 14,
-                            pad_right: 14,
-                        },
-                    },
-                }),
-                children: [
-                    lab(it[0], {
-                        left: 0,
-                        top: 0,
-                        width: bw - 28,
-                        height: bh - 20,
-                        localStyles: txt(mine ? C.white : C.ink, F.sm),
-                    }),
-                ],
-            }),
-            "bubble_" + it[2]
-        );
-    });
-
     return page(
         "chat",
         [
-            header("chat", "Tro ly do xe", "UART: San sang  |  10/10 cho", "Bai do", "nav_slots"),
-            id(
-                cont({
-                    left: 12,
-                    top: TOP,
-                    width: LCD_W - 24,
-                    height: LIST_H,
-                    flags: FLAGS_BOX,
-                    localStyles: box(C.bg, 12),
-                    children: demo,
-                }),
-                "chat_list"
-            ),
-            /* Thanh nhap lieu day man: nen trang sach, vien tren nhe */
+            header("chat", "Parking Assistant", "Ready | Needle2 AI", "Slots", "nav_slots"),
+            /* The cau hoi gan nhat (1 cau duy nhat) */
             cont({
-                left: 0,
-                top: LCD_H - INPUT_H,
-                width: LCD_W,
-                height: INPUT_H,
-                localStyles: sd({
-                    MAIN: {
-                        DEFAULT: {
-                            bg_color: C.surface,
-                            bg_opa: 255,
-                            radius: 0,
-                            border_width: 1,
-                            border_color: C.line,
-                            pad_top: 14,
-                            pad_bottom: 14,
-                            pad_left: 16,
-                            pad_right: 16,
-                        },
-                    },
-                }),
+                left: 16,
+                top: 88,
+                width: LCD_W - 32,
+                height: 144,
+                localStyles: box(C.brandSoft, 16, C.brandBorder, 1),
+                children: [
+                    lab("LATEST QUESTION", {
+                        left: 18,
+                        top: 14,
+                        width: 240,
+                        height: 18,
+                        localStyles: txt(C.brand, F.xs),
+                    }),
+                    id(
+                        lab("--", {
+                            left: 18,
+                            top: 42,
+                            width: LCD_W - 68,
+                            height: 88,
+                            localStyles: txt(C.ink, F.md),
+                        }),
+                        "last_question"
+                    ),
+                ],
+            }),
+            /* The cau tra loi duy nhat (font lon, de doc) */
+            cont({
+                left: 16,
+                top: 248,
+                width: LCD_W - 32,
+                height: 328,
+                localStyles: box(C.surface, 16, C.line, 1),
+                children: [
+                    cont({
+                        left: 16,
+                        top: 18,
+                        width: 5,
+                        height: 20,
+                        clickable: false,
+                        localStyles: box(C.brand, 3),
+                    }),
+                    lab("ASSISTANT REPLY", {
+                        left: 30,
+                        top: 19,
+                        width: 260,
+                        height: 18,
+                        localStyles: txt(C.muted, F.xs),
+                    }),
+                    cont({
+                        left: 18,
+                        top: 48,
+                        width: LCD_W - 68,
+                        height: 1,
+                        clickable: false,
+                        localStyles: box(C.line, 0),
+                    }),
+                    id(
+                        lab("Waiting for a question...", {
+                            left: 18,
+                            top: 66,
+                            width: LCD_W - 68,
+                            height: 244,
+                            localStyles: txt(C.ink, F.lg),
+                        }),
+                        "last_reply"
+                    ),
+                ],
+            }),
+            /* Thanh trang thai nho o day man */
+            cont({
+                left: 16,
+                top: 590,
+                width: LCD_W - 32,
+                height: 36,
+                localStyles: box(C.surfaceSoft, 10, C.line, 1),
                 children: [
                     id(
-                        area({
-                            left: 0,
-                            top: 0,
-                            width: LCD_W - 32 - 96,
-                            height: 52,
-                            placeholder: "Hoi tro ly do xe...",
-                            maxLength: 60,
-                            localStyles: sd({
-                                MAIN: {
-                                    DEFAULT: {
-                                        bg_color: C.surfaceSoft,
-                                        bg_opa: 255,
-                                        radius: 12,
-                                        border_width: 1,
-                                        border_color: C.line,
-                                        text_color: C.ink,
-                                        text_font: F.md,
-                                        pad_top: 12,
-                                        pad_bottom: 10,
-                                        pad_left: 14,
-                                        pad_right: 14,
-                                    },
-                                },
-                            }),
+                        lab("UART0 Ready  |  10/10 free", {
+                            left: 12,
+                            top: 8,
+                            width: LCD_W - 56,
+                            height: 20,
+                            localStyles: txt(C.muted, F.xs, "CENTER"),
                         }),
-                        "chat_input"
-                    ),
-                    id(
-                        btn("Gui", {
-                            left: LCD_W - 32 - 86,
-                            top: 0,
-                            width: 86,
-                            height: 52,
-                            font: F.md,
-                            textColor: C.white,
-                            localStyles: sd({
-                                MAIN: {
-                                    DEFAULT: {
-                                        bg_color: C.brand,
-                                        bg_opa: 255,
-                                        radius: 12,
-                                        border_width: 0,
-                                        shadow_opa: 0,
-                                    },
-                                    PRESSED: { bg_color: C.brandDark, bg_opa: 255 },
-                                },
-                            }),
-                        }),
-                        "btn_send"
+                        "chat_meta"
                     ),
                 ],
             }),

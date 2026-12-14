@@ -2,7 +2,7 @@
 /**
  * @file p4_display_ui.c
  * @brief Driver man hinh 2.8" MIPI DSI ST7701S (480x640) + LVGL 9.2.2 Light Theme
- *        noi truc tiep voi engine Needle2 va duong UART S3 <-> P4.
+ *        che do Kiosk 1 cau hoi gan nhat + 1 cau tra loi duy nhat.
  */
 #include "p4_display_ui.h"
 
@@ -50,23 +50,8 @@ static const char *TAG = "p4_ui";
 #define P4_LVGL_STACK_SIZE        (6 * 1024)
 #define P4_LVGL_TASK_PRIO         2
 
-#define BUBBLE_MAX                8
-#define BUBBLE_W_SELF             300
-#define BUBBLE_W_BOT              320
-#define BUBBLE_GAP                10
-#define LIST_PAD                  12
-
-typedef struct {
-    bool used;
-    bool self;
-    int16_t height;
-    lv_obj_t *obj;
-} ui_bubble_t;
-
 static _lock_t s_lvgl_lock;
 static bool s_ui_ready = false;
-static ui_bubble_t s_bubbles[BUBBLE_MAX];
-static int s_bubble_count = 0;
 
 static const st7701_lcd_init_cmd_t s_st7701_cmds[] = {
     {0xFF, (uint8_t []){0x77, 0x01, 0x00, 0x00, 0x13}, 5, 0},
@@ -129,130 +114,7 @@ static void lvgl_tick_cb(void *arg)
     lv_tick_inc(P4_LVGL_TICK_MS);
 }
 
-/* ---------------------------------------------------- chat bubble helpers */
-
-static void style_bubble(lv_obj_t *obj, bool self)
-{
-    lv_obj_set_style_bg_color(obj, lv_color_hex(self ? 0x0f766e : 0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 14, LV_PART_MAIN);
-    lv_obj_set_style_border_width(obj, self ? 0 : 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(obj, lv_color_hex(0xdce4ec), LV_PART_MAIN);
-    lv_obj_set_style_pad_all(obj, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(obj, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(obj, 10, LV_PART_MAIN);
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
-}
-
-static int16_t estimate_height(const char *text, int16_t width, int16_t line_h)
-{
-    const int16_t chars_per_line = (width - 24) / 7;
-    if (chars_per_line <= 0) {
-        return (int16_t)(line_h + 20);
-    }
-    int16_t lines = 0;
-    const char *p = text;
-    while (*p) {
-        int16_t used = 0;
-        while (*p && *p != '\n' && used < chars_per_line) {
-            p++;
-            used++;
-        }
-        if (*p == '\n') {
-            p++;
-        }
-        lines++;
-        if (lines >= 6) {
-            break;
-        }
-    }
-    if (lines == 0) {
-        lines = 1;
-    }
-    return (int16_t)(lines * line_h + 24);
-}
-
-static void relayout_bubbles_locked(void)
-{
-    if (!s_ui_ready || objects.chat_list == NULL) {
-        return;
-    }
-    lv_obj_update_layout(objects.chat_list);
-    int32_t list_h = lv_obj_get_content_height(objects.chat_list);
-
-    int first_visible = 0;
-    int32_t sum = LIST_PAD;
-    for (int i = s_bubble_count - 1; i >= 0; i--) {
-        sum += s_bubbles[i].height + BUBBLE_GAP;
-        if (sum > list_h) {
-            first_visible = i + 1;
-            break;
-        }
-    }
-    if (first_visible > s_bubble_count - 1) first_visible = s_bubble_count - 1;
-    if (first_visible < 0) first_visible = 0;
-
-    int32_t cursor = LIST_PAD;
-    for (int i = 0; i < s_bubble_count; i++) {
-        ui_bubble_t *b = &s_bubbles[i];
-        if (!b->used) continue;
-        if (i < first_visible) {
-            lv_obj_add_flag(b->obj, LV_OBJ_FLAG_HIDDEN);
-            continue;
-        }
-        lv_obj_clear_flag(b->obj, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_pos(b->obj, b->self ? (P4_LCD_H_RES - 16 - BUBBLE_W_SELF) : 16, cursor);
-        cursor += b->height + BUBBLE_GAP;
-    }
-
-    if (cursor < list_h) {
-        int32_t shift = list_h - cursor;
-        for (int i = 0; i < s_bubble_count; i++) {
-            ui_bubble_t *b = &s_bubbles[i];
-            if (!b->used || lv_obj_has_flag(b->obj, LV_OBJ_FLAG_HIDDEN)) continue;
-            lv_obj_set_y(b->obj, lv_obj_get_y(b->obj) + shift);
-        }
-    }
-}
-
-static void add_bubble_locked(const char *text, bool self)
-{
-    if (!s_ui_ready || objects.chat_list == NULL || text == NULL || text[0] == '\0') {
-        return;
-    }
-    if (s_bubble_count >= BUBBLE_MAX) {
-        if (s_bubbles[0].used) {
-            lv_obj_delete(s_bubbles[0].obj);
-        }
-        memmove(&s_bubbles[0], &s_bubbles[1], sizeof(ui_bubble_t) * (BUBBLE_MAX - 1));
-        memset(&s_bubbles[BUBBLE_MAX - 1], 0, sizeof(ui_bubble_t));
-        s_bubble_count = BUBBLE_MAX - 1;
-    }
-
-    const int16_t width = self ? BUBBLE_W_SELF : BUBBLE_W_BOT;
-    const int16_t height = estimate_height(text, width, 18);
-
-    lv_obj_t *obj = lv_obj_create(objects.chat_list);
-    lv_obj_set_size(obj, width, height);
-    style_bubble(obj, self);
-
-    lv_obj_t *lbl = lv_label_create(obj);
-    lv_label_set_text(lbl, text);
-    lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(lbl, width - 24);
-    lv_obj_set_style_text_color(lbl, lv_color_hex(self ? 0xffffff : 0x0f172a), LV_PART_MAIN);
-    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, LV_PART_MAIN);
-    lv_obj_set_pos(lbl, 0, 0);
-
-    ui_bubble_t *b = &s_bubbles[s_bubble_count++];
-    b->used = true;
-    b->self = self;
-    b->height = height;
-    b->obj = obj;
-
-    lv_obj_scroll_to_y(objects.chat_list, LV_COORD_MAX, LV_ANIM_OFF);
-    relayout_bubbles_locked();
-}
+/* ------------------------------------------------------------ context sync */
 
 static void sync_ctx_locked(const p4_ctx_t *ctx, bool s3_online)
 {
@@ -284,11 +146,21 @@ static void sync_ctx_locked(const p4_ctx_t *ctx, bool s3_online)
         }
     }
 
-    char buf[64];
+    char buf[72];
     int free_cnt = ctx->valid ? ctx->free_count : P4_LINK_SLOT_COUNT;
     int busy_cnt = P4_LINK_SLOT_COUNT - free_cnt;
     if (busy_cnt < 0) busy_cnt = 0;
     if (busy_cnt > P4_LINK_SLOT_COUNT) busy_cnt = P4_LINK_SLOT_COUNT;
+
+    if (objects.chat_meta != NULL) {
+        if (ctx->valid) {
+            lv_snprintf(buf, sizeof(buf), "UART0 Ready  |  S3: %d/%d free  |  Gate: %s",
+                        free_cnt, P4_LINK_SLOT_COUNT, ctx->gate_open ? "OPEN" : "CLOSED");
+        } else {
+            lv_snprintf(buf, sizeof(buf), "UART0 Ready  |  Waiting for S3...");
+        }
+        lv_label_set_text(objects.chat_meta, buf);
+    }
 
     if (objects.slots_sub != NULL) {
         if (ctx->valid) {
@@ -461,21 +333,22 @@ bool p4_ui_init(void)
     ESP_ERROR_CHECK(esp_timer_start_periodic(tick_timer, P4_LVGL_TICK_MS * 1000));
 
     _lock_acquire(&s_lvgl_lock);
-    memset(s_bubbles, 0, sizeof(s_bubbles));
-    s_bubble_count = 0;
     ui_init();
     s_ui_ready = true;
-    if (objects.chat_list != NULL) {
-        lv_obj_clean(objects.chat_list);
-    }
     if (objects.chat_sub != NULL) {
         lv_label_set_text(objects.chat_sub, "Loading Needle2 AI...");
     }
-    add_bubble_locked("Loading Needle2 AI model (13.7 MB)...", false);
+    if (objects.last_question != NULL) {
+        lv_label_set_text(objects.last_question, "--");
+    }
+    if (objects.last_reply != NULL) {
+        lv_label_set_text(objects.last_reply, "Loading Needle2 AI model (13.7 MB)...");
+    }
     _lock_release(&s_lvgl_lock);
 
     xTaskCreate(lvgl_port_task, "lvgl_ui", P4_LVGL_STACK_SIZE, NULL, P4_LVGL_TASK_PRIO, NULL);
-    ESP_LOGI(TAG, "Light Theme UI san sang (%dx%d, draw_buf=%u B x2)", P4_LCD_H_RES, P4_LCD_V_RES, (unsigned)buf_sz);
+    ESP_LOGI(TAG, "Light Theme Kiosk UI ready (%dx%d, draw_buf=%u B x2)",
+             P4_LCD_H_RES, P4_LCD_V_RES, (unsigned)buf_sz);
     return true;
 }
 
@@ -493,7 +366,12 @@ void p4_ui_add_user_msg(const char *text)
 {
     if (!s_ui_ready || text == NULL) return;
     _lock_acquire(&s_lvgl_lock);
-    add_bubble_locked(text, true);
+    if (objects.last_question != NULL) {
+        lv_label_set_text(objects.last_question, text);
+    }
+    if (objects.last_reply != NULL) {
+        lv_label_set_text(objects.last_reply, "Thinking...");
+    }
     _lock_release(&s_lvgl_lock);
 }
 
@@ -501,7 +379,9 @@ void p4_ui_add_bot_msg(const char *text)
 {
     if (!s_ui_ready || text == NULL) return;
     _lock_acquire(&s_lvgl_lock);
-    add_bubble_locked(text, false);
+    if (objects.last_reply != NULL) {
+        lv_label_set_text(objects.last_reply, text);
+    }
     _lock_release(&s_lvgl_lock);
 }
 

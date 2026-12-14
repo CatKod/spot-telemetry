@@ -3865,20 +3865,11 @@ void app_main(void)
         return;
     s_model_ready = true;
 
-    printf("\n---- self test: %s ----\n", SELFTEST_QUERY);
-    run_inference(SELFTEST_QUERY);
-    printf("\n---- same request again (prefix cache warm) ----\n");
-    run_inference(SELFTEST_QUERY);
-
-    /* Two model instances exist as a measurement (`!sessions 2`, `!two`), not as
-     * a serving mode: with no HTTP server there is no second client to answer.
-     * The second one is opened on demand, so boot pays for one. */
-
     printf("\nEVT READY - type a request, or !help\n\n");
     fflush(stdout);
     s_ui_chat_enabled = true;
     p4_ui_set_status("Ready | Needle2 AI");
-    p4_ui_add_bot_msg("Hello. I am the parking lot assistant.");
+    p4_ui_add_bot_msg("Ready. Waiting for a question...");
 
     for (;;) {
         char line[ND_LINE_MAX];
