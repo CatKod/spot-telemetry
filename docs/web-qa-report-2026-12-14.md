@@ -63,6 +63,11 @@
 
 ---
 
-## 3. Trạng thái sau khi sửa & kiểm thử lại
+## 3. Trạng thái sau khi sửa & kiểm thử lại trên trình duyệt
 
-*(Sẽ được cập nhật ngay sau khi deploy và kiểm thử lại trực tiếp trên trình duyệt.)*
+Đã triển khai bản sửa lên Vercel (commit `73f8254`), Supabase (`0003_admin_demo_grants` + Edge Function `ingest-telemetry` v4) và kiểm thử lại trực tiếp cả 2 trang bằng trình duyệt thật:
+
+| Ứng dụng | Trạng thái sau sửa | Console Error | HTTP Error (>= 400) | Kết quả xác minh thực tế |
+| :--- | :---: | :---: | :---: | :--- |
+| **User Web** (`spot-telemetry-user.vercel.app`) | **PASS 100%** | `0` | `0` (36/36 request `200 OK`) | Nút **"Nhập lại"** xóa sạch cả input lẫn hộp báo lỗi đỏ; dán UID 8 ký tự `A1B2C3D4` tự động lấy 4 ký tự cuối `C3D4` và query `rfid_uid=ilike.%25C3D4%25`. |
+| **Admin Web** (`spot-telemetry-admin.vercel.app`) | **PASS 100%** | `0` | `0` (50/50 request `200/204`) | **Thẻ RFID:** `GET /rfid_cards` `200 OK` hiện đủ `3/3 đang dùng` (`A1B2C3D4`, `B2C3D4E5`, `DEADBEEF`), lọc/tìm kiếm chuẩn.<br>**Khóa bảo trì Ô 01:** `PATCH /parking_slots` `204` khóa sang `Bảo trì` và mở khóa lại `Trống` thành công.<br>**Điều khiển thanh chắn Servo:** `POST /api/gate-command` trả `200 OK` (`accepted: true`, đã publish MQTT cho cả lệnh mở & đóng).<br>**4 MCU:** `4/4 trực tuyến`, `Thời gian chạy` đếm sống (`11 phút 11 giây` → `12 phút 1 giây`). |
