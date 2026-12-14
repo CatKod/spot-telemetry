@@ -49,10 +49,13 @@ function formatDateTime(iso: string): string {
   });
 }
 
+const PAGE_SIZE = 20;
+
 export function EventLog({ events }: EventLogProps) {
   const [directionFilter, setDirectionFilter] = useState<'ALL' | GateDirection>('ALL');
   const [actionFilter, setActionFilter] = useState<'ALL' | GateActionTaken>('ALL');
   const [expandedImageId, setExpandedImageId] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
 
   const stats = useMemo(() => {
     let inCount = 0;
@@ -82,6 +85,14 @@ export function EventLog({ events }: EventLogProps) {
       return true;
     });
   }, [events, directionFilter, actionFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredEvents.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const pagedEvents = useMemo(
+    () => filteredEvents.slice(startIndex, startIndex + PAGE_SIZE),
+    [filteredEvents, startIndex]
+  );
 
   return (
     <section className="panel panel--events" aria-labelledby="events-heading">
@@ -115,9 +126,10 @@ export function EventLog({ events }: EventLogProps) {
             id="filter-direction"
             className="select"
             value={directionFilter}
-            onChange={(e) =>
-              setDirectionFilter(e.target.value as 'ALL' | GateDirection)
-            }
+            onChange={(e) => {
+              setDirectionFilter(e.target.value as 'ALL' | GateDirection);
+              setPage(1);
+            }}
           >
             <option value="ALL">Tất cả hướng</option>
             <option value="IN">Vào</option>
@@ -131,9 +143,10 @@ export function EventLog({ events }: EventLogProps) {
             id="filter-action"
             className="select"
             value={actionFilter}
-            onChange={(e) =>
-              setActionFilter(e.target.value as 'ALL' | GateActionTaken)
-            }
+            onChange={(e) => {
+              setActionFilter(e.target.value as 'ALL' | GateActionTaken);
+              setPage(1);
+            }}
           >
             <option value="ALL">Tất cả kết quả</option>
             <option value="OPENED_AUTO">Tự động mở</option>
@@ -164,14 +177,22 @@ export function EventLog({ events }: EventLogProps) {
               </tr>
             </thead>
             <tbody>
-              {filteredEvents.map((event) => {
+              {pagedEvents.map((event) => {
                 const imageUrl = resolvePlateImageUrl(event.image_url);
                 const isExpanded = expandedImageId === event.id;
                 const isUnverified =
                   !event.detected_plate ||
                   event.detected_plate.trim().toUpperCase() === 'UNVERIFIED';
 
-                return (
+                const totalPages = Math.max(1, Math.ceil(filteredEvents.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const pagedEvents = useMemo(
+    () => filteredEvents.slice(startIndex, startIndex + PAGE_SIZE),
+    [filteredEvents, startIndex]
+  );
+
+  return (
                   <tr key={event.id}>
                     <td className="tabular" data-label="Thời gian">
                       {formatDateTime(event.created_at)}
@@ -238,6 +259,45 @@ export function EventLog({ events }: EventLogProps) {
               })}
             </tbody>
           </table>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '10px',
+              marginTop: '12px',
+              paddingTop: '12px',
+              borderTop: '1px solid var(--border)',
+            }}
+          >
+            <span className="muted tabular" style={{ fontSize: '0.85rem' }}>
+              Hiển thị {startIndex + 1}–{Math.min(startIndex + PAGE_SIZE, filteredEvents.length)} /{' '}
+              {filteredEvents.length} sự kiện (tối đa {PAGE_SIZE}/trang)
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn btn--sm btn--ghost"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Trang trước
+              </button>
+              <span className="status-pill status-pill--neutral tabular">
+                Trang {currentPage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                className="btn btn--sm btn--ghost"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Trang sau
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>

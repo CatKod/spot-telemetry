@@ -71,7 +71,7 @@ export async function loadAdminDashboard(): Promise<AdminDashboardData> {
   const client = getBrowserClient();
   const [overview, events, devices] = await Promise.all([
     fetchParkingOverview(client),
-    fetchGateEvents(client, { limit: 25 }),
+    fetchGateEvents(client, { limit: 200 }),
     fetchDeviceHealth(client),
   ]);
   return { overview, events, devices };
