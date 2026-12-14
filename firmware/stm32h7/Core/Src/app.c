@@ -86,6 +86,22 @@ static char s_tx_line[UART_NDJSON_MAX_LINE];
 #define COL_FREE_TEXT 0x065F46u /* C.freeText  #065f46 */
 #define COL_BUSY_TEXT 0x991B1Bu /* C.busyText  #991b1b */
 
+/*
+ * Mau nen + mau vien cua o do, CUNG lay tu design token EEZ.
+ *
+ * Truoc day chi cap nhat MAU CHU, con nen/vien lay tu gia tri luc design.
+ * Do la nguyen nhan "vien do nhung chu Trống / bo dem 10 / 10": ban design
+ * co 4 o demo trang thai do, EEZ export nguyen vao code, va `update_slot()`
+ * khong ghi de nen/vien nen chung dung yen mai.
+ *
+ * Nay ca 4 thuoc tinh (nen, vien, mau chu, text) deu do `update_slot()` ghi
+ * tu CUNG mot gia tri `occupied` — khong con duong nao de lech.
+ */
+#define COL_FREE_BG 0xECFDF5u     /* C.freeBg     #ecfdf5 */
+#define COL_BUSY_BG 0xFEF2F2u     /* C.busyBg     #fef2f2 */
+#define COL_FREE_BORDER 0x10B981u /* C.freeBorder #10b981 */
+#define COL_BUSY_BORDER 0xEF4444u /* C.busyBorder #ef4444 */
+
 static lv_obj_t *slot_objs[PARKING_SLOT_COUNT] = {
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 };
@@ -118,29 +134,49 @@ static void slot_objs_init(void) {
     s_slot_objs_ready = true;
 }
 
-/* Cap nhat o do `index` (0-based) sang trang thai `occupied`. */
+/*
+ * Cap nhat o do `index` (0-based) — GHI DU 4 THUOC TINH tu MOT gia tri.
+ *
+ * Nen, vien, mau chu va text deu duoc set o day (khong chi mau chu nhu ban
+ * cu). Neu chi set mau chu thi nen/vien lay tu luc design va co the lech
+ * vinh vien — do chinh la loi "o 04 doi sang Co xe nhung vien van xanh".
+ */
 static void update_slot(int index, bool occupied) {
-    lv_obj_t *label = slot_state_label(index);
-    if (label == NULL) {
+    if (index < 0 || index >= PARKING_SLOT_COUNT || slot_objs[index] == NULL) {
         return;
     }
-    lv_label_set_text_static(label, occupied ? "Co xe" : "Trong");
-    lv_obj_set_style_text_color(label, lv_color_hex(occupied ? COL_BUSY_TEXT : COL_FREE_TEXT), 0);
+
+    lv_obj_t *cell = slot_objs[index];
+    lv_obj_t *label = slot_state_label(index);
+
+    /* (a) nen + vien cua o */
+    lv_obj_set_style_bg_color(cell, lv_color_hex(occupied ? COL_BUSY_BG : COL_FREE_BG), 0);
+    lv_obj_set_style_border_color(cell, lv_color_hex(occupied ? COL_BUSY_BORDER : COL_FREE_BORDER), 0);
+
+    /* (b) chu + mau chu cua nhan trang thai */
+    if (label != NULL) {
+        lv_label_set_text_static(label, occupied ? "Có xe" : "Trống");
+        lv_obj_set_style_text_color(label, lv_color_hex(occupied ? COL_BUSY_TEXT : COL_FREE_TEXT), 0);
+    }
 }
 
 static void update_gate_badge(void) {
     if (objects.h7_gate_lbl == NULL) {
         return;
     }
-    lv_label_set_text_static(objects.h7_gate_lbl, s_servo_open ? "CONG: MO" : "CONG: DONG");
+    lv_label_set_text_static(objects.h7_gate_lbl, s_servo_open ? "CỔNG: MỞ" : "CỔNG: ĐÓNG");
 }
 
-static void update_free_count(void) {
-    if (objects.h7_free_num == NULL) {
-        return;
+/*
+ * Cap nhat bo dem + thanh tien trinh tu CUNG mot `free_count`.
+ *
+ * Goi tu `sync_slots_from_state()` ben duoi, KHONG goi rieng — de bo dem, thanh
+ * va mau tung o khong bao gio duoc ve tu hai lan doc `s_state` khac nhau.
+ */
+static void update_free_count_from(int free_count) {
+    if (objects.h7_free_num != NULL) {
+        lv_label_set_text_fmt(objects.h7_free_num, "%d / 10", free_count);
     }
-    int free_count = parking_free_count(&s_state);
-    lv_label_set_text_fmt(objects.h7_free_num, "%d / 10", free_count);
     if (objects.h7_occ_bar != NULL) {
         lv_bar_set_value(objects.h7_occ_bar, PARKING_SLOT_COUNT - free_count, LV_ANIM_OFF);
     }
@@ -151,41 +187,68 @@ static void update_msg_strip(void) {
         return;
     }
     if (s_rfid_ready && s_rfid_uid[0] != '\0') {
-        lv_label_set_text_fmt(objects.h7_msg_plate, "THE %s", s_rfid_uid);
+        lv_label_set_text_fmt(objects.h7_msg_plate, "THẺ %s", s_rfid_uid);
         if (objects.h7_msg_hint != NULL) {
-            lv_label_set_text_static(objects.h7_msg_hint, "Da quet the RFID");
+            lv_label_set_text_static(objects.h7_msg_hint, "Đã quét thẻ RFID");
         }
     }
 }
 
 /*
- * Dong bo widget voi `s_state`.
+ * Dong bo TOAN BO widget tu `s_state` — mot lan doc duy nhat, khong the lech.
  *
- * Chi ghi vao widget nao THUC SU doi — LVGL se chi invalidate dung vung do,
- * va `flush_cb` chi day dung so byte ay qua DMA. Day la co che "chi ve diem
- * anh thay doi" o muc ung dung; LVGL lo phan con lai (gom vung, cat theo
- * man, ghep thanh hinh chu nhat).
+ * =====================================================================
+ *  VI SAO PHAI DONG BO NGUYEN TU (loi "lech trang thai" da bao)
+ * =====================================================================
+ *
+ * Ban cu:
+ *     for (i) if (doi) update_slot(i, ...)     // chi o DOI
+ *     update_free_count()                      // doc s_state lan nua
+ *
+ * Hai he qua:
+ *
+ * 1. O nao KHONG doi trang thai thi khong bao gio duoc ghi de. Vien/nun cua
+ *    no giu nguyen gia tri luc DESIGN (ban thiet ke co 4 o mau do demo), nen
+ *    4 o 02/03/07/08 do vinh vien du bo dem bao 10/10 va chu ghi "Trống".
+ *
+ * 2. `update_free_count()` doc `s_state` lan thu hai — neu `s_state` bi cap
+ *    nhat giua hai vong thi so tren man hinh khong khop voi mau vua ve.
+ *
+ * Nay: mot ham, mot `free_count` tinh tu mot `s_state`, ghi du ca 4 thanh
+ * phan (a) nen+vien tung o, (b) chu tung o, (c) bo dem X/10, (d) thanh tien
+ * trinh — trong cung mot lan goi. `full` = TRUE khi can ve lai du 10 o (lan
+ * dau sau `ui_init()`), FALSE khi chi ve o thuc su doi.
  */
-static void redraw_if_changed(void) {
+static void sync_slots_from_state(bool full) {
     if (!s_slot_objs_ready) {
         return;
     }
 
-    bool changed = !s_drawn_init || !parking_equal(&s_state, &s_drawn);
-    if (!changed) {
-        return;
-    }
+    /* Mot nguon duy nhat cho ca 4 thanh phan. */
+    const int free_count = parking_free_count(&s_state);
 
     for (int i = 0; i < PARKING_SLOT_COUNT; i++) {
-        if (!s_drawn_init || s_state.occupied[i] != s_drawn.occupied[i]) {
+        if (full || !s_drawn_init || s_state.occupied[i] != s_drawn.occupied[i]) {
             update_slot(i, s_state.occupied[i]);
         }
     }
-    update_free_count();
-    update_gate_badge();
+
+    /* (c) + (d) lay tu `free_count` vua tinh, khong doc lai `s_state`. */
+    update_free_count_from(free_count);
 
     s_drawn = s_state;
     s_drawn_init = true;
+}
+
+/* Ve lai khi trang thai doi. */
+static void redraw_if_changed(void) {
+    if (!s_slot_objs_ready) {
+        return;
+    }
+    if (s_drawn_init && parking_equal(&s_state, &s_drawn)) {
+        return;
+    }
+    sync_slots_from_state(false);
 }
 
 /* ---- Gui frame ---------------------------------------------------------- */
@@ -289,9 +352,18 @@ void app_init(void) {
 
     slot_objs_init();
 
-    /* Quet lan dau de man hinh co du lieu truoc khi vong lap chay. */
+    /*
+     * Quet lan dau roi EP DONG BO TOAN BO 10 O.
+     *
+     * `sync_slots_from_state(true)` voi `full = TRUE`: ghi de ca 10 o, ke ca o
+     * khong co xe. Khong thep `redraw_if_changed()` o day vi no chi ve o nao
+     * khac `s_drawn` — ma luc nay `s_drawn_init` con false nen no se ve het,
+     * nhung dung y do hon khi noi thang `full`. Day la buoc xoa moi trang thai
+     * con sot tu luc design (4 o do demo).
+     */
     slot_io_read(&s_state);
-    redraw_if_changed();
+    sync_slots_from_state(true);
+    update_gate_badge();
 }
 
 /* ---- Vong lap ----------------------------------------------------------- */
