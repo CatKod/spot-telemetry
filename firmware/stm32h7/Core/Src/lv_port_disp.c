@@ -99,6 +99,16 @@ volatile uint32_t g_disp_dma_error_count;
  * nhưng chậm hơn nhiều).
  */
 volatile uint32_t g_disp_stride_pad_count;
+/*
+ * Dem so lan HAL bao underrun/OVR tren SPI2 trong luc day pixel.
+ *
+ * Tren H7, FIFO threshold qua cao + DMA grant tre (do CPU chiem bus AXI)
+ * lam SPI het du lieu giua burst: TXDR rong, SPI gui them mot vai bit 0 hoac
+ * lap lai byte cu. Panel nhan sai vai pixel o giua dong — dung hien tuong
+ * "vet gach ngang cat qua chu". PHAI LA 0; khac 0 nghia la FIFO threshold
+ * can ha xuong (xem `SPI_FIFO_THRESHOLD_..` trong `spi.c`).
+ */
+volatile uint32_t g_disp_spi_underrun_count;
 
 /* Vung pixel hien tai cua LVGL (da cat theo man). */
 static int32_t s_area_x1;
@@ -119,6 +129,13 @@ static int32_t s_area_y2;
 static void spi_dma_done(SPI_HandleTypeDef *hspi) {
     if (hspi->Instance != SPI2) {
         return;
+    }
+    /*
+     * Dem underrun (UDR) / overrun (OVR). HAL da xu ly flag truoc khi goi
+     * callback, nhung `ErrorCode` con nguyen — doc duoc o day.
+     */
+    if ((hspi->ErrorCode & (HAL_SPI_ERROR_UDR | HAL_SPI_ERROR_OVR)) != 0u) {
+        g_disp_spi_underrun_count++;
     }
     HAL_GPIO_WritePin(LCD_CS_GPIO_Port, LCD_CS_Pin, GPIO_PIN_SET);
     s_dma_busy = false;
@@ -180,6 +197,32 @@ static void disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_ma
      */
     uint32_t len = (uint32_t)((area->x2 - area->x1 + 1) * (area->y2 - area->y1 + 1) * 2);
     swap_rgb565_bytes(px_map, len);
+
+    /*
+     * =====================================================================
+     *  Barrier bo nho TRUOC khi DMA doc buffer
+     * =====================================================================
+     *
+     * D-Cache L1 hien dang TAT (khong co `SCB_EnableDCache()` trong project,
+     * MPU region 0 dat `NOT_CACHEABLE`), nen `SCB_CleanDCache_by_Addr()`
+     * khong can va cung khong co tac dung — goi vao chi ton chu ky vo ich.
+     *
+     * Nhung barrier van can: `-O2` duoc phep giu `swap_rgb565_bytes()` trong
+     * thanh ghi va ghi lai RAM sau khi `HAL_SPI_Transmit_DMA()` da tra ve,
+     * hoac reorder vong ghi so voi lenh khoi dong DMA. `__DSB()` bao dam
+     * toan bo store da ra den SRAM truoc khi DMA duoc phep doc.
+     *
+     * Neu sau nay ai bat D-Cache (them `SCB_EnableDCache()` + MPU cacheable
+     * cho RAM_D1), phai them ngay:
+     *
+     *     SCB_CleanDCache_by_Addr((uint32_t *)px_map, (int32_t)((len + 31u) & ~31u));
+     *
+     * ngay tai day — TRUOC `__DSB()`. `px_map` da duoc `DMA_BUFFER` canh
+     * 32 byte nen `px_map & 31 == 0`, va vung clean lam tron len 32 byte
+     * khong cham cache line cua buffer kia (hai buffer cach nhau 15 360 B,
+     * la boi so cua 32).
+     */
+    __DSB();
 
     if (!dma_buffer_is_dma_safe(px_map, len)) {
         /*
