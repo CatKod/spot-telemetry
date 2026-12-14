@@ -35,11 +35,17 @@ export interface CreateClientOptions {
   detectSessionInUrl?: boolean;
 }
 
+function cleanEnv(value: string | undefined): string | undefined {
+  if (value && value.trim() && !value.startsWith('your-')) return value.trim();
+  return undefined;
+}
+
 function pickEnv(...names: string[]): string | undefined {
   for (const name of names) {
     // `process` khong ton tai trong trinh duyet (bundle cua Vite) — phai bao ve.
     const value = typeof process !== 'undefined' ? process.env?.[name] : undefined;
-    if (value && value.trim() && !value.startsWith('your-')) return value.trim();
+    const cleaned = cleanEnv(value);
+    if (cleaned) return cleaned;
   }
   return undefined;
 }
@@ -57,8 +63,21 @@ export class SupabaseConfigError extends Error {
  * @throws {SupabaseConfigError} khi thieu URL hoac key.
  */
 export function createSpotTelemetryClient(options: CreateClientOptions = {}): SpotTelemetryClient {
+  // Static dot-access bat buoc cho Next.js / Expo client bundle inlining
+  const staticUrl =
+    typeof process !== 'undefined'
+      ? cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL) ??
+        cleanEnv(process.env.EXPO_PUBLIC_SUPABASE_URL)
+      : undefined;
+  const staticKey =
+    typeof process !== 'undefined'
+      ? cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) ??
+        cleanEnv(process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY)
+      : undefined;
+
   const url =
     options.url ??
+    staticUrl ??
     pickEnv(
       'SUPABASE_URL',
       'VITE_SUPABASE_URL',
@@ -67,6 +86,7 @@ export function createSpotTelemetryClient(options: CreateClientOptions = {}): Sp
     );
   const key =
     options.key ??
+    staticKey ??
     pickEnv(
       'SUPABASE_ANON_KEY',
       'VITE_SUPABASE_ANON_KEY',
