@@ -106,6 +106,8 @@ Deno.serve(async (req: Request) => {
 
     if (type === "heartbeat") {
       const rssi = typeof payload.gateway_rssi === "number" ? Math.round(payload.gateway_rssi) : null;
+      const rawTs = typeof payload.ts === "number" && payload.ts >= 0 ? Math.floor(payload.ts) : 0;
+      const uptimeSec = rawTs > 0 && rawTs < 1_000_000_000 ? rawTs : 0;
       const nodes = (payload.nodes ?? {}) as Record<string, { online?: boolean; last_error?: string | null }>;
       const ids = ["esp32-s3", "stm32h7", "esp32-cam", "esp32-p4"] as const;
       const rows = ids.map((id) => {
@@ -114,6 +116,7 @@ Deno.serve(async (req: Request) => {
           device_id: id,
           is_online: Boolean(info.online),
           rssi: id === "esp32-s3" ? rssi : null,
+          uptime_sec: info.online ? uptimeSec : 0,
           last_error: info.last_error ?? null,
           last_seen: nowIso,
         };

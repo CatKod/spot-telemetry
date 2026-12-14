@@ -21,7 +21,7 @@ export function LookupForm({ now }: LookupFormProps) {
   const [plate, setPlate] = useState('');
   const [rfidSuffix, setRfidSuffix] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
-  const { sessions, error, searching, search } = useSessionLookup();
+  const { sessions, error, searching, search, clear } = useSessionLookup();
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -36,6 +36,13 @@ export function LookupForm({ now }: LookupFormProps) {
     setPlate('');
     setRfidSuffix('');
     setHasSearched(false);
+    clear();
+  };
+
+  const handleRfidChange = (raw: string) => {
+    const compact = raw.replace(/[\s:-]/g, '').toUpperCase();
+    // Neu nguoi dung dan ca ma the 8 ky tu (VD: A1B2C3D4), tu dong lay 4 ky tu cuoi (C3D4)
+    setRfidSuffix(compact.length > 4 ? compact.slice(-4) : compact);
   };
 
   const hasInput = plate.trim().length > 0 || rfidSuffix.trim().length > 0;
@@ -80,9 +87,9 @@ export function LookupForm({ now }: LookupFormProps) {
               type="text"
               className="field-input field-input--code"
               value={rfidSuffix}
-              onChange={(event) => setRfidSuffix(event.target.value)}
+              onChange={(event) => handleRfidChange(event.target.value)}
               placeholder="VD: 9A3F"
-              maxLength={4}
+              maxLength={16}
               autoComplete="off"
               spellCheck={false}
             />

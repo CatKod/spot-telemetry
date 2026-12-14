@@ -87,6 +87,9 @@ importers:
       '@spot-telemetry/supabase-client':
         specifier: workspace:*
         version: link:../../packages/supabase-client
+      mqtt:
+        specifier: ^5.17.0
+        version: 5.17.0
       react:
         specifier: ^19.0.0
         version: 19.3.1

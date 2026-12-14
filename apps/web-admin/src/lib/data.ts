@@ -137,8 +137,10 @@ export async function listRfidCards(): Promise<
     .from('rfid_cards')
     .select('uid, label, default_plate, is_master, is_active')
     .order('uid', { ascending: true });
-  if (error || !data) return [];
-  return data;
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data ?? [];
 }
 
 /**
@@ -180,10 +182,10 @@ export function createHttpGateCommandTransport(
           body: JSON.stringify(command),
         });
       } catch (error) {
-        const detail = error instanceof Error ? error.message : 'loi mang';
+        const detail = error instanceof Error ? error.message : 'lỗi mạng';
         return {
           accepted: false,
-          reason: `Khong ket noi duoc may chu dieu khien: ${detail}`,
+          reason: `Không kết nối được máy chủ điều khiển: ${detail}`,
         };
       }
 
@@ -197,8 +199,8 @@ export function createHttpGateCommandTransport(
           accepted: false,
           reason:
             body?.reason ??
-            `May chu dieu khien tra ve loi ${res.status}${
-              res.status === 502 ? ' (khong gui duoc lenh xuong firmware)' : ''
+            `Máy chủ điều khiển trả về lỗi ${res.status}${
+              res.status === 502 ? ' (không gửi được lệnh xuống firmware)' : ''
             }.`,
         };
       }

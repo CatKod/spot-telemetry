@@ -14,6 +14,7 @@
     "@spot-telemetry/parking-utils": "workspace:*",
     "@spot-telemetry/shared-types": "workspace:*",
     "@spot-telemetry/supabase-client": "workspace:*",
+    "mqtt": "^5.17.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

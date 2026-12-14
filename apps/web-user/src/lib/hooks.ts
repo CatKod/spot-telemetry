@@ -119,7 +119,11 @@ export function useSessionLookup() {
     setState({ sessions: result.sessions, error: result.error, searching: false });
   }, []);
 
-  return { ...state, search };
+  const clear = useCallback(() => {
+    setState({ sessions: [], error: null, searching: false });
+  }, []);
+
+  return { ...state, search, clear };
 }
 
 /** Dem nguoc 1 giay de dong ho thoi gian gui phia duoi. */
