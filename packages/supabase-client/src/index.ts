@@ -123,6 +123,8 @@ export function createSpotTelemetryClient(options: CreateClientOptions = {}): Sp
  */
 export function createServerClient(options: CreateClientOptions = {}): SpotTelemetryClient {
   return createSpotTelemetryClient({
+    url: options.url ?? pickEnv('SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'VITE_SUPABASE_URL'),
+    key: options.key ?? pickEnv('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY'),
     persistSession: false,
     autoRefreshToken: false,
     detectSessionInUrl: false,

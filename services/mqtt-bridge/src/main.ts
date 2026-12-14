@@ -8,8 +8,14 @@
  *   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
 
-import 'dotenv/config';
+import dotenv from 'dotenv';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MqttBridge } from './index.ts';
+
+const __dir = dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: resolve(__dir, '../../../.env') });
+dotenv.config();
 
 async function main(): Promise<void> {
   const mqttUrl = process.env.MQTT_URL ?? 'mqtt://127.0.0.1:1883';
