@@ -7,6 +7,7 @@ idf_component_register(
         "port_link_cam.c"
         "port_link_p4.c"
         "port_mqtt.c"
+        "port_cloud.c"
         "gateway_core.c"
         "parking_core.c"
         "uart_ndjson.c"
@@ -15,6 +16,8 @@ idf_component_register(
     # provides a header we include has to be named here.
     PRIV_REQUIRES
         mqtt
+        esp_http_client
+        mbedtls
         esp_wifi
         esp_netif
         nvs_flash

@@ -1,0 +1,124 @@
+/**
+ * @file port_cloud.c
+ * @brief HTTPS client bat dong bo day telemetry ESP32-S3 -> Supabase Edge Function
+ *        `ingest-telemetry` (khong can may tinh chay services/mqtt-bridge).
+ */
+#include "port_cloud.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_crt_bundle.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "spot_secrets.h"
+#include "wifi_mgr.h"
+
+#define TAG "port_cloud"
+
+/* Co the ghi de trong spot_secrets.local.h; mac dinh tro thang Supabase Edge Function */
+#ifndef SPOT_CLOUD_INGEST_URL
+#define SPOT_CLOUD_INGEST_URL "https://idwwclzznvqheyyeiwiq.supabase.co/functions/v1/ingest-telemetry"
+#endif
+
+#ifndef SPOT_CLOUD_API_KEY
+#define SPOT_CLOUD_API_KEY "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imlkd3djbHp6bnZxaGV5eWVpd2lxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwOTEzMzYsImV4cCI6MjExMjY2NzMzNn0.L-qPGSAi2z0KVuYM3ha--gz9m8iDWaegfO6HmT_jjAE"
+#endif
+
+#define CLOUD_QUEUE_LEN  8
+#define CLOUD_BODY_MAX   640
+
+typedef struct {
+    char body[CLOUD_BODY_MAX];
+} cloud_msg_t;
+
+static QueueHandle_t s_queue = NULL;
+static bool s_started = false;
+
+static void post_one(const char *body)
+{
+    esp_http_client_config_t cfg = {
+        .url = SPOT_CLOUD_INGEST_URL,
+        .method = HTTP_METHOD_POST,
+        .timeout_ms = 6000,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (client == NULL) {
+        ESP_LOGW(TAG, "khong khoi tao duoc HTTP client");
+        return;
+    }
+
+    esp_http_client_set_header(client, "Content-Type", "application/json");
+    esp_http_client_set_header(client, "apikey", SPOT_CLOUD_API_KEY);
+    esp_http_client_set_post_field(client, body, (int)strlen(body));
+
+    esp_err_t err = esp_http_client_perform(client);
+    if (err == ESP_OK) {
+        int status = esp_http_client_get_status_code(client);
+        if (status >= 200 && status < 300) {
+            ESP_LOGI(TAG, "ingest OK (HTTP %d)", status);
+        } else {
+            ESP_LOGW(TAG, "ingest HTTP %d", status);
+        }
+    } else {
+        ESP_LOGW(TAG, "ingest loi ket noi: %s", esp_err_to_name(err));
+    }
+
+    esp_http_client_cleanup(client);
+}
+
+static void cloud_tx_task(void *arg)
+{
+    (void)arg;
+    cloud_msg_t msg;
+    for (;;) {
+        if (xQueueReceive(s_queue, &msg, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        if (wifi_mgr_mode() != WIFI_MGR_MODE_STA) {
+            continue;
+        }
+        post_one(msg.body);
+    }
+}
+
+void port_cloud_start(void)
+{
+    if (s_started) {
+        return;
+    }
+    s_queue = xQueueCreate(CLOUD_QUEUE_LEN, sizeof(cloud_msg_t));
+    if (s_queue == NULL) {
+        ESP_LOGE(TAG, "khong tao duoc queue cloud_tx");
+        return;
+    }
+    if (xTaskCreate(cloud_tx_task, "cloud_tx", 6144, NULL, 3, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "khong tao duoc task cloud_tx");
+        return;
+    }
+    s_started = true;
+    ESP_LOGI(TAG, "HTTPS ingest san sang -> %s", SPOT_CLOUD_INGEST_URL);
+}
+
+bool port_cloud_enqueue(const char *type, const char *payload_json)
+{
+    if (!s_started || s_queue == NULL || type == NULL || payload_json == NULL) {
+        return false;
+    }
+    cloud_msg_t msg;
+    int n = snprintf(msg.body, sizeof(msg.body), "{\"type\":\"%s\",\"payload\":%s}", type, payload_json);
+    if (n <= 0 || (size_t)n >= sizeof(msg.body)) {
+        return false;
+    }
+    /* Neu queue day, bo qua ban cu nhat de luon uu tien du lieu moi nhat */
+    if (xQueueSend(s_queue, &msg, 0) != pdTRUE) {
+        cloud_msg_t dropped;
+        (void)xQueueReceive(s_queue, &dropped, 0);
+        return xQueueSend(s_queue, &msg, 0) == pdTRUE;
+    }
+    return true;
+}

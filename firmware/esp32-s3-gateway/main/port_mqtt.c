@@ -32,6 +32,7 @@
 #include "sdkconfig.h"
 
 #include "gateway_pins.h"
+#include "port_cloud.h"
 #include "spot_secrets.h"
 #include "wifi_mgr.h"
 
@@ -266,6 +267,9 @@ static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t id, vo
 }
 
 void port_mqtt_start(void) {
+    /* Luon bat HTTPS ingest de dong bo thang Supabase ngay ca khi khong co mqtt-bridge */
+    port_cloud_start();
+
     if (!load_config()) {
         return;
     }
@@ -331,6 +335,7 @@ bool port_mqtt_publish_slots(const char *mask, int free_count) {
     if (written < 0) {
         return false;
     }
+    (void)port_cloud_enqueue("slots", payload);
     return publish("slots/state", payload, 1, true);
 }
 
@@ -368,6 +373,7 @@ bool port_mqtt_publish_gate_event(const char *direction, const char *rfid_uid,
         }
     }
 
+    (void)port_cloud_enqueue("gate_event", payload);
     return publish("gate/event", payload, 1, false);
 }
 
@@ -386,6 +392,7 @@ bool port_mqtt_publish_heartbeat(int gateway_rssi, bool h7_online, bool cam_onli
     if (n < 0 || (size_t)n >= sizeof(payload)) {
         return false;
     }
+    (void)port_cloud_enqueue("heartbeat", payload);
     return publish("devices/heartbeat", payload, 0, true);
 }
 
