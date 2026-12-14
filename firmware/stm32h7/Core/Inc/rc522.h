@@ -43,6 +43,54 @@ int rc522_read_uid(char *out, size_t out_len);
 /** Tat/bat antenna (tiet kiem dien, tranh nhieu khi khong can). */
 void rc522_antenna(bool on);
 
+/*
+ * Chan doan — doc qua ST-Link hot-plug, khong can UART hay SWO.
+ *
+ * Ly do: board H7 khong noi SWO ra chan nao, va UART1 da nhuong het cho link
+ * toi ESP32-S3 (xem `uart_link.c`), nen khong con duong log nao. Ba bien nay
+ * duoc khai bao `volatile` de ton tai trong RAM sau khi build, va dia chi
+ * lay tu `.elf`:
+ *
+ *     arm-none-eabi-nm --print-size --radix=x build/Debug/stm32h7.elf
+ *         | Select-String g_rc522_
+ *
+ *     STM32_Programmer_CLI -c port=SWD mode=hotplug -r32 <addr> 3
+ *
+ * Cach doc:
+ *   - `g_rc522_version`: 0x91/0x92 = RC522 that, 0x12 = clone tuong thich,
+ *     0x00/0xFF = SPI khong thong (day/nguon/CS sai). 0 con lai = chua init.
+ *   - `g_rc522_call_count` tang deu (moi ~800 ms khi dang chu dong quet) =
+ *     vong lap song va dang goi driver. Dung yen = vong lap chet hoac
+ *     `s_ready == false`.
+ *   - `g_rc522_hit_count` tang = antenna + SPI OK va CO the trong tu truong.
+ *     Khong tang du `call_count` tang = khong co the (hoac the hong / xa qua).
+ */
+extern volatile uint8_t g_rc522_version;
+extern volatile uint32_t g_rc522_call_count;
+extern volatile uint32_t g_rc522_hit_count;
+
+/*
+ * Round-trip SPI: doc lai ba thanh ghi cau hinh ngay sau khi ghi.
+ * Khop het (0x3D / 0x8D / 0x40) = duong SPI dung tung bit.
+ */
+extern volatile uint8_t g_rc522_rt_mode;
+extern volatile uint8_t g_rc522_rt_tmode;
+extern volatile uint8_t g_rc522_rt_txask;
+/** TxControlReg sau khi bat antenna — phai la 0x03 (bit 0,1 = RF on ca 2 kenh). */
+extern volatile uint8_t g_rc522_rt_txctrl;
+
+/*
+ * Trang thai cua lan `transceive` gan nhat + dem ly do that bai.
+ * Dung khi `g_rc522_hit_count` dung yen du the da dat tren dau doc.
+ */
+extern volatile uint8_t g_rc522_dbg_cmd;
+extern volatile uint8_t g_rc522_dbg_irq;
+extern volatile uint8_t g_rc522_dbg_err;
+extern volatile uint8_t g_rc522_dbg_fifo;
+extern volatile uint32_t g_rc522_tx_count;
+extern volatile uint32_t g_rc522_tx_fail_no_irq;
+extern volatile uint32_t g_rc522_tx_fail_error;
+
 #ifdef __cplusplus
 }
 #endif

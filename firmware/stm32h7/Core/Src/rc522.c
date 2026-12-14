@@ -57,6 +57,61 @@
 
 static bool s_ready;
 
+/*
+ * Chan doan RC522 — doc duoc qua ST-Link hot-plug, khong can UART/SWO.
+ *
+ * `g_rc522_version`: gia tri VersionReg doc o `rc522_init()`. 0x91/0x92 = RC522
+ * that, 0x12 = clone MFRC522 tuong thich, 0x00/0xFF = SPI khong thong (day
+ * hong, module chua cap nguon, hoac sai chan CS).
+ *
+ * `volatile` la bat buoc: trong C khong ai doc hai bien nay, nen khong co
+ * `volatile` trinh bien dich se xoa chung khoi RAM va dia chi doc ra rác.
+ */
+volatile uint8_t g_rc522_version;
+volatile uint32_t g_rc522_call_count;   /**< So lan `rc522_read_uid` duoc goi. */
+volatile uint32_t g_rc522_hit_count;    /**< So lan REQA co dap (thay the). */
+
+/*
+ * Chan doan sau — tra loi "SPI ghi/doc co tin duoc khong" và "REQA that bai
+ * vi ly do gi", nhung thu ma `g_rc522_version` khong noi duoc.
+ *
+ * `g_rc522_rt_*` : ROUND-TRIP. Ghi mot gia tri DA BIET vao thanh ghi cau hinh
+ *   roi doc lai. Neu doc lai khong khop thi SPI hong o muc bit (sai mode
+ *   CPOL/CPHA, sai Toc do, hoac day MISO/MOSI chap chon) — moi thu doc tu chip
+ *   deu la rac, ke ca VersionReg.
+ *
+ *     g_rc522_rt_mode    mong doi 0x3D  (ModeReg 0x11)
+ *     g_rc522_rt_tmode   mong doi 0x8D  (TModeReg 0x2A)
+ *     g_rc522_rt_txask   mong doi 0x40  (TxASKReg 0x15)
+ *
+ * `g_rc522_dbg_*` : trang thai thanh ghi cua lan `transceive` GAN NHAT.
+ *
+ *     g_rc522_dbg_cmd   CommandReg sau StartSend — 0x0C/0x1C = dang ban
+ *     g_rc522_dbg_irq   ComIrqReg — 0x20 = co du lieu ve, 0x01 = het gio
+ *     g_rc522_dbg_err   ErrorReg — 0x02 protocol, 0x04 parity, 0x20 FIFO ovf
+ *     g_rc522_dbg_fifo  FIFOLevel — so byte chip da nhan
+ *
+ * `g_rc522_tx_fail_*` : dem ly do that bai, de biet REQA chet o buoc nao.
+ */
+volatile uint8_t g_rc522_rt_mode;
+volatile uint8_t g_rc522_rt_tmode;
+volatile uint8_t g_rc522_rt_txask;
+/*
+ * `g_rc522_rt_txctrl`: TxControlReg doc lai NGAY SAU `rc522_antenna(true)`.
+ * Bit 0 (Tx1RFEn) va bit 1 (Tx2RFEn) phai bang 1 — do la dieu kien duy nhat
+ * de cuon antenna that su phat song. Neu doc ra 0x00 thi `set_bits` da khong
+ * ghi duoc xuong chip: chip phat TxIRq nhung khong co tu truong, nen khong
+ * the nao co the dap, va `g_rc522_hit_count` se mai mai bang 0.
+ */
+volatile uint8_t g_rc522_rt_txctrl;
+volatile uint8_t g_rc522_dbg_cmd;
+volatile uint8_t g_rc522_dbg_irq;
+volatile uint8_t g_rc522_dbg_err;
+volatile uint8_t g_rc522_dbg_fifo;
+volatile uint32_t g_rc522_tx_count;
+volatile uint32_t g_rc522_tx_fail_no_irq;
+volatile uint32_t g_rc522_tx_fail_error;
+
 /* ---- Truy cap thanh ghi -------------------------------------------------- */
 
 static void cs_low(void) {
@@ -122,7 +177,34 @@ static bool transceive(const uint8_t *send, uint8_t send_len, uint8_t last_bits,
     }
 
     write_reg(RC522_REG_COMMAND, RC522_CMD_IDLE);
-    write_reg(RC522_REG_COM_IRQ, (uint8_t)(RC522_IRQ_SET1 | RC522_IRQ_RX | RC522_IRQ_IDLE));
+    /*
+     * =====================================================================
+     *  XOA TOAN BO CO NGAT — bug that lam moi lan REQA tra ve 0 byte
+     * =====================================================================
+     *
+     * ComIrqReg xoa bang cach GHI 1 vao bit tuong ung. Ban truoc ghi
+     * `SET1 | RX | IDLE` = 0xB0, tuc la chi xoa RxIRq (0x20) va IdleIRq
+     * (0x10) — BO SOT TimerIRq (0x01).
+     *
+     * TimerIRq mot khi da bat thi nam do vinh vien, vi khong ai xoa no.
+     * Vong cho ben duoi lai thoat khi thay `irq & RC522_IRQ_TIMER`, nen
+     * tu lan giao dich thu hai tro di no doc thay co CU va `break` ngay
+     * lap tuc:
+     *
+     *     irq  = 0x75   (bit 0x01 TimerIRq bat — co cu)
+     *     fifo = 0x00   (chua kip nhan gi)
+     *     err  = 0x00   (khong loi gi)
+     *     cmd  = 0x0C   (chip VAN dang TRANSCEIVE)
+     *
+     * => `transceive()` "thanh cong" voi 0 byte, `got != 2`, khong bao gio
+     *    thay the. `fail_no_irq` va `fail_error` deu 0 vi ham khong that bai
+     *    o nhanh loi nao — no that bai o cho khong co du lieu.
+     *
+     * Ghi 0x7F de xoa ca 7 co (Timer/Err/LoAlert/HiAlert/Idle/Rx/Tx), dung
+     * theo thu vien NXP va miguelbalboa/rfid. Bit 7 (Set1) khong can ghi vi
+     * no la co che mask, khong phai co trang thai.
+     */
+    write_reg(RC522_REG_COM_IRQ, 0x7Fu);
     write_reg(RC522_REG_FIFO_LEVEL, 0x80u); /* xoa FIFO */
 
     for (uint8_t i = 0; i < send_len; i++) {
@@ -148,6 +230,17 @@ static bool transceive(const uint8_t *send, uint8_t send_len, uint8_t last_bits,
     clear_bits(RC522_REG_BIT_FRAMING, 0x80u);
 
     uint8_t err = read_reg(RC522_REG_ERROR);
+
+    /*
+     * Chup lai trang thai de doc qua ST-Link khi REQA that bai. Ghi o day
+     * (sau khi da tat StartSend) vi CommandReg luc dang ban khong phan anh
+     * ket qua cuoi cung, con ComIrqReg thi da on dinh.
+     */
+    g_rc522_tx_count++;
+    g_rc522_dbg_cmd = read_reg(RC522_REG_COMMAND);
+    g_rc522_dbg_irq = irq;
+    g_rc522_dbg_err = err;
+    g_rc522_dbg_fifo = read_reg(RC522_REG_FIFO_LEVEL);
     /*
      * Doc CollReg de xoa co collision cua lan truoc. Anticollision co the
      * bao collision hop le, nen khong dung no de quyet dinh thanh cong.
@@ -155,9 +248,11 @@ static bool transceive(const uint8_t *send, uint8_t send_len, uint8_t last_bits,
     (void)read_reg(RC522_REG_COLL);
 
     if ((err & (RC522_ERR_PROTOCOL | RC522_ERR_PARITY | RC522_ERR_BUFFER_OVF)) != 0u) {
+        g_rc522_tx_fail_error++;
         return false;
     }
     if ((irq & RC522_IRQ_RX) == 0u) {
+        g_rc522_tx_fail_no_irq++;
         return false;
     }
 
@@ -195,16 +290,51 @@ bool rc522_init(void) {
 
     soft_reset();
 
-    /* Timer: TAuto=1, prescaler 0x3E -> ~ 25 ms cho moi lan truyen. */
-    write_reg(RC522_REG_T_MODE, 0x8Du);
-    write_reg(RC522_REG_T_PRESCALER, 0x3Eu);
-    write_reg(RC522_REG_T_RELOAD_H, 0x00u);
-    write_reg(RC522_REG_T_RELOAD_L, 0x1Eu);
+    /*
+     * Timer chuan NXP (AN10927 / miguelbalboa / Adafruit).
+     *
+     * TModeReg = 0x80: TAuto=1, TAutoRestart=0, TPrescaler_Hi=0.
+     * (Ban cu dung 0x8D: bit 3:0 = 0xD la TPrescaler_Hi, khong phai co nao
+     *  khac — gia tri tinh ra van la ~15 ms, du dung. Doi sang 25 ms chuan
+     *  chi de khop tai lieu, KHONG phai vi ban cu sai.)
+     *
+     *   f_timer = 13.56 MHz / (2 x TPrescaler + 1)
+     *           = 13.56e6 / (2 x 169 + 1) = 40.0 kHz
+     *   T       = TReload / f_timer = 1000 / 40.0 kHz = 25.0 ms
+     *
+     * 25 ms du cho the MIFARE khoi dong bang tu truong (datasheet 1-5 ms)
+     * va kip tra ATQA ve.
+     */
+    write_reg(RC522_REG_T_MODE, 0x80u);      /* TAuto=1, TPrescaler_Hi = 0 */
+    write_reg(RC522_REG_T_PRESCALER, 0xA9u); /* TPrescaler = 169 -> 40 kHz */
+    write_reg(RC522_REG_T_RELOAD_H, 0x03u);
+    write_reg(RC522_REG_T_RELOAD_L, 0xE8u);  /* TReload = 1000 -> 25 ms */
 
     write_reg(RC522_REG_TX_ASK, 0x40u); /* 100% ASK */
     write_reg(RC522_REG_MODE, 0x3Du);   /* CRC preset 0x6363 */
 
     rc522_antenna(true);
+    /*
+     * Doc lai TxControlReg ngay sau khi bat antenna — xem chu thich o khai bao
+     * `g_rc522_rt_txctrl`. Phai la 0x03.
+     */
+    g_rc522_rt_txctrl = read_reg(RC522_REG_TX_CONTROL);
+
+    /*
+     * ROUND-TRIP TEST — cau tra loi cho "SPI co tin duoc khong".
+     *
+     * Doc VersionReg chi cho mot con so; neu day MISO/MOSI chap chon hoac sai
+     * mode SPI thi con so do la rac va khong phan biet duoc voi mot chip la.
+     * Ghi ba gia tri da biet vao ba thanh ghi cau hinh roi doc lai: khop ca
+     * ba tuc la duong SPI truyen nhan dung tung bit, va moi thu doc tu chip
+     * sau do deu dang tin.
+     *
+     * Ghi TRUOC khi doc VersionReg de neu round-trip hong thi da biet ngay
+     * VersionReg doc ra la vo nghia.
+     */
+    g_rc522_rt_mode = read_reg(RC522_REG_MODE);
+    g_rc522_rt_tmode = read_reg(RC522_REG_T_MODE);
+    g_rc522_rt_txask = read_reg(RC522_REG_TX_ASK);
 
     /*
      * Doc VersionReg: RC522 tra 0x91/0x92 (0x12 voi clone). Neu 0x00/0xFF thi
@@ -213,6 +343,18 @@ bool rc522_init(void) {
      */
     uint8_t version = read_reg(RC522_REG_VERSION);
     s_ready = (version != 0x00u && version != 0xFFu);
+    /*
+     * Luu lai de doc duoc qua ST-Link hot-plug ma khong can UART/SWO:
+     *
+     *     STM32_Programmer_CLI -c port=SWD mode=hotplug -r32 <addr> 1
+     *
+     * Dia chi symbol lay tu .elf:
+     *     arm-none-eabi-nm --print-size --radix=x stm32h7.elf | Select-String g_rc522_
+     *
+     * `volatile` la bat buoc: khong co no, trinh bien dich thay bien chi ghi
+     * mot lan va khong ai doc trong C, nen se xoa han khoi .bss/.data.
+     */
+    g_rc522_version = version;
     return s_ready;
 }
 
@@ -244,6 +386,19 @@ int rc522_read_uid(char *out, size_t out_len) {
         return 0;
     }
 
+    /*
+     * Hai bo dem nay tach bach "co goi ham" khoi "co thay the", doc duoc qua
+     * ST-Link hot-plug khong can UART/SWO:
+     *
+     *   g_rc522_call_count tang deu     -> vong lap dang goi ham (song).
+     *   g_rc522_call_count dung yen     -> vong lap chet, hoac `s_ready ==
+     *                                      false` (xem `g_rc522_version`).
+     *   g_rc522_hit_count tang          -> antenna + SPI OK VA co the trong
+     *                                      tu truong. Khong tang = khong co
+     *                                      the (hoac the hong).
+     */
+    g_rc522_call_count++;
+
     uint8_t reqa = PICC_REQA;
     uint8_t atqa[2] = {0, 0};
     size_t got = 0;
@@ -251,6 +406,7 @@ int rc522_read_uid(char *out, size_t out_len) {
         return 0;
     }
 
+    g_rc522_hit_count++;
     uint8_t sel[2] = {PICC_SEL_CL1, PICC_NVB};
     uint8_t response[5] = {0, 0, 0, 0, 0};
     if (!transceive(sel, 2, 0x00u, response, sizeof(response), &got) || got != 5) {

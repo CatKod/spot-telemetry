@@ -38,8 +38,26 @@
 
 #define LOOP_PERIOD_MS 50
 #define HEARTBEAT_MS 10000
-/** Cho OCR toi da truoc khi fallback sang RFID. */
-#define OCR_TIMEOUT_MS 3000
+/**
+ * Cho OCR toi da truoc khi fallback sang RFID.
+ *
+ * Do THUC TE tren board (INTEGRATION-REPORT.md luong 2, `GET /ocr`):
+ *   stage1_ms = 438   (inference Pass 1)
+ *   stage2_ms = 1127  (inference Pass 2 khi Pass 1 < 0.75)
+ *
+ * Nhung do chi la 2 lan inference. Tong duong di con: capture JPEG (~150 ms)
+ * + flash warmup 150 ms + flush 2 frame DMA cu (~66 ms @15 fps) + tien xu ly
+ * bien so + decode JPEG + truyen ESP-NOW. Voi ca co flash (xay ra 4/20 ca
+ * theo benchmark V3), tong do duoc ~2.6-3.2 s — sat nguong cu 3000 ms nen
+ * S3 fallback DUNG LUC ket qua sap ve, va ket qua OCR that bi vut bo.
+ *
+ * 8000 ms = 2.5x duong dai nhat do duoc: du rong cho board cham (CPU bi
+ * chiem boi MJPEG stream, free_dram thap lam arena phai lay tu PSRAM), van
+ * du ngan de nguoi dung khong thay "treo". Doi lai: neu CAM chet that, the
+ * chi bi cham 8 s roi fallback RFID — chap nhan duoc vi duong fallback van
+ * mo cong.
+ */
+#define OCR_TIMEOUT_MS 8000
 /** Bao lau khong co frame tu H7 thi coi la offline. */
 #define H7_TIMEOUT_MS 15000
 
@@ -261,9 +279,53 @@ static void handle_h7_frame(const ndjson_frame_t *frame) {
                 break;
             }
 
+            /*
+             * =================================================================
+             *  CHAN RFID LAP — bug that lam luong OCR hong
+             * =================================================================
+             *
+             * H7 quet RC522 moi 500 ms va chi `HAL_Delay(300)` sau khi doc
+             * duoc the (xem `firmware/stm32h7/Core/Src/app.c`). The con nam
+             * tren dau doc => H7 gui lai `rfid` sau ~800 ms.
+             *
+             * Ban truoc nhan MOI frame `rfid` va ghi de `s_pending_req`. Ba
+             * hau qua do duoc:
+             *   1. CAM bi yeu cau OCR 2-3 lan lien tiep, moi lan ~1.6 s.
+             *   2. Ket qua cua lan dau ve muon thi `strcmp(req_id)` fail nen
+             *      bi vut bo (xem `handle_cam_frame`).
+             *   3. Lan cuoi cung het `OCR_TIMEOUT_MS` => fallback khong co
+             *      bien so, dung luc ket qua that da co trong tay.
+             *
+             * Chinh sach: dang cho mot yeu cau thi BO QUA moi frame rfid
+             * trung. Nguoi dung rut the roi quet lai sau khi yeu cau truoc
+             * xong (<= 8 s) thi van duoc phuc vu.
+             *
+             * So sanh ca UID: neu MOT THE KHAC duoc quet trong luc dang cho
+             * thi do la nguoi khac that, va bo qua cung la dung — mot luot
+             * OCR chi phuc vu mot the, khong duoc tron ket qua cua the A cho
+             * the B.
+             */
+            if (s_pending_req[0] != '\0') {
+                ESP_LOGI(TAG, "dang cho OCR %s cho the %s -> bo qua rfid %s", s_pending_req,
+                         s_pending_uid, frame->uid);
+                break;
+            }
+
             char req_id[40];
             make_req_id(req_id, sizeof(req_id));
-            if (port_link_cam_request_capture(req_id, true)) {
+            /*
+             * `flash` la GOI Y, khong phai menh lenh — xem docs/edge-ai-ocr-SPEC.md
+             * §3.3. Pipeline 2-Pass trong CAM tu quyet dinh bat flash dua tren
+             * confidence cua Pass 1 (`OCR_FLASH_RETRY_THRESHOLD = 0.75`).
+             *
+             * Ban truoc gui cung `true`, nen Pass 1 LUON bat flash: mat loi ich
+             * "Pass 1 khong flash" va luon tra gia 150 ms warmup + dong
+             * 150-300 mA (nguy co brownout board cap USB).
+             *
+             * Gui `false`: Pass 1 chup anh tu nhien. Chi khi conf < 0.75 CAM
+             * moi tu bat flash cho Pass 2. Do la thiet ke goc cua SPEC.
+             */
+            if (port_link_cam_request_capture(req_id, false)) {
                 (void)snprintf(s_pending_req, sizeof(s_pending_req), "%s", req_id);
                 (void)snprintf(s_pending_dir, sizeof(s_pending_dir), "%s",
                                (s_ctx.free_count > 0) ? "IN" : "OUT");

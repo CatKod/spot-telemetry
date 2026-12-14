@@ -35,6 +35,24 @@
 #define TICK_REDRAW_MS    1000u
 #define TICK_HEARTBEAT_MS 10000u
 /*
+ * Thoi gian "khoa" mot UID sau khi da bao len S3 — chong gui lap.
+ *
+ * The nam yen tren dau doc (khong rut ra) thi `rc522_read_uid()` doc duoc
+ * moi ~800 ms. Khong co moc nay, H7 bao lap lien tuc va S3 (ban truoc)
+ * ghi de yeu cau OCR dang cho. Xem comment dai trong vong lap `app_run()`.
+ *
+ * 3000 ms > `OCR_TIMEOUT_MS` cua S3 (8000 ms)? KHONG — nen o day con mot
+ * luat nua: UID doi thi luon gui, bat ke moc. Nho vay mot the khac quet
+ * trong luc dang cho OCR van duoc S3 xu ly dung (S3 tu bo qua neu dang
+ * pending — xem `app_gateway.c`), va UID cu ap lai sau 3 s van duoc tinh
+ * la luot moi. Moc nay chi chan truong hop xau nhat: cung mot the nam im
+ * tren dau doc va bi doc lai moi 800 ms.
+ *
+ * 3000 ms (khong phai 8000) vi day la nguong CAM co the coi la "nguoi dung
+ * co y quet lai", khong phai "the van dang nam do".
+ */
+#define RFID_REARM_MS     3000u
+/*
  * Gui lai `slots` dinh ky du KHONG doi trang thai.
  *
  * Truoc day H7 chi gui khi `!parking_equal(prev, state)`, tuc la mot lan luc
@@ -62,6 +80,16 @@ static uint32_t s_boot_ms;
 
 static char s_rfid_uid[24];
 static bool s_rfid_ready;
+
+/*
+ * Hysteresis RFID — xem comment dai trong vong lap `app_run()`.
+ *
+ * `s_last_sent_uid` la UID cua lan GUI gan nhat; `s_last_rfid_sent_ms` la moc
+ * thoi gian cua lan do. Hai bien nay chi phuc vu viec chan gui lap, khong
+ * tham gia giao thuc.
+ */
+static char s_last_sent_uid[24];
+static uint32_t s_last_rfid_sent_ms;
 
 /* Buffer tinh cho frame gui di — xem ghi chu trong uart_link.c. */
 static char s_tx_line[UART_NDJSON_MAX_LINE];
@@ -327,6 +355,8 @@ void app_init(void) {
     s_servo_open = false;
     s_rfid_ready = false;
     s_rfid_uid[0] = '\0';
+    s_last_sent_uid[0] = '\0';
+    s_last_rfid_sent_ms = 0;
 
     servo_init();
     uart_link_init();
@@ -419,15 +449,42 @@ void app_run(void) {
                 char uid[RC522_UID_HEX_LEN];
                 int n = rc522_read_uid(uid, sizeof(uid));
                 if (n > 0) {
-                    strncpy(s_rfid_uid, uid, sizeof(s_rfid_uid) - 1);
-                    s_rfid_uid[sizeof(s_rfid_uid) - 1] = '\0';
                     /*
-                     * Huong IN/OUT do S3 quyet dinh (no biet trang thai o);
-                     * o day chi bao "co the vua quet" voi huong tam thoi.
+                     * =========================================================
+                     *  HYSTERESIS: chi bao "co the vua quet" MOT LAN
+                     * =========================================================
+                     *
+                     * Truoc day chi co `HAL_Delay(300)` sau moi lan doc duoc
+                     * the. The con nam tren dau doc (nguoi dung chua rut ra
+                     * khoi tu truong) => vong lap 500 ms doc lai va gui lai
+                     * sau ~800 ms, lap lai cho toi khi rut the.
+                     *
+                     * Hau qua do duoc o phia S3: no nhan rfid lap va (ban
+                     * truoc) ghi de yeu cau OCR dang cho, lam CAM chay OCR
+                     * nhieu lan va ket qua that bi vut bo. Xem comment dai
+                     * trong `firmware/esp32-s3-gateway/main/app_gateway.c`.
+                     *
+                     * Sua o day — nguon phat: chi gui lai khi UID DOI, hoac
+                     * khi da qua `RFID_REARM_MS` ke tu lan gui truoc (the bi
+                     * rut ra roi ap lai thi coi la luot moi). `HAL_Delay(300)`
+                     * giu nguyen de tranh doc UID khi the dang roi.
                      */
-                    send_rfid(s_rfid_uid, "IN");
-                    update_msg_strip();
-                    update_gate_badge();
+                    if (strcmp(uid, s_last_sent_uid) != 0 ||
+                        (now - s_last_rfid_sent_ms) >= RFID_REARM_MS) {
+                        strncpy(s_rfid_uid, uid, sizeof(s_rfid_uid) - 1);
+                        s_rfid_uid[sizeof(s_rfid_uid) - 1] = '\0';
+                        strncpy(s_last_sent_uid, uid, sizeof(s_last_sent_uid) - 1);
+                        s_last_sent_uid[sizeof(s_last_sent_uid) - 1] = '\0';
+                        s_last_rfid_sent_ms = now;
+
+                        /*
+                         * Huong IN/OUT do S3 quyet dinh (no biet trang thai o);
+                         * o day chi bao "co the vua quet" voi huong tam thoi.
+                         */
+                        send_rfid(s_rfid_uid, "IN");
+                        update_msg_strip();
+                        update_gate_badge();
+                    }
 
                     /*
                      * Cho the roi khoi vung tu truong truoc khi doc lai, neu
@@ -435,7 +492,13 @@ void app_run(void) {
                      */
                     HAL_Delay(300);
                 } else {
+                    /*
+                     * Khong con the trong tu truong: xoa moc de lan ap the
+                     * tiep theo (ke ca cung UID) duoc coi la luot moi va
+                     * duoc gui ngay, khong phai cho `RFID_REARM_MS`.
+                     */
                     s_rfid_uid[0] = '\0';
+                    s_last_sent_uid[0] = '\0';
                 }
             }
         }
