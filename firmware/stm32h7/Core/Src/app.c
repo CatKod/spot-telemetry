@@ -215,9 +215,10 @@ static void update_msg_strip(void) {
         return;
     }
     if (s_rfid_ready && s_rfid_uid[0] != '\0') {
-        lv_label_set_text_fmt(objects.h7_msg_plate, "THẺ %s", s_rfid_uid);
+        /* Khong hien ma the RFID nua — bao dang cho bien so OCR tu ESP32-CAM. */
+        lv_label_set_text_static(objects.h7_msg_plate, "Đang quét biển số...");
         if (objects.h7_msg_hint != NULL) {
-            lv_label_set_text_static(objects.h7_msg_hint, "Đã quét thẻ RFID");
+            lv_label_set_text_static(objects.h7_msg_hint, "Đã nhận thẻ RFID - chờ Camera");
         }
     }
 }
@@ -324,13 +325,30 @@ static void handle_frame(const ndjson_frame_t *frame) {
             } else {
                 /* HOLD: giu nguyen trang thai. */
             }
-            if (frame->tft_msg[0] != '\0' && objects.h7_msg_hint != NULL) {
+            if (frame->tft_msg[0] != '\0') {
                 /*
-                 * S3 gui thong bao ngan (vd "WELCOME 30F-46564"). Truoc day
-                 * code ve truc tiep bang tft_draw_text() o toa do cung; nay
-                 * dua vao label cua EEZ de LVGL chi invalidate vung do.
+                 * Hien thi truc tiep bien so xe OCR tu ESP32-CAM (S3 gui ve trong
+                 * `frame->tft_msg`) len dong chinh `h7_msg_plate`.
                  */
-                lv_label_set_text(objects.h7_msg_hint, frame->tft_msg);
+                if (objects.h7_msg_plate != NULL) {
+                    lv_label_set_text(objects.h7_msg_plate, frame->tft_msg);
+                }
+                if (objects.h7_msg_hint != NULL) {
+                    if (strcmp(frame->servo, "OPEN") == 0) {
+                        lv_label_set_text_static(objects.h7_msg_hint, "Mời xe qua cổng");
+                    } else {
+                        lv_label_set_text_static(objects.h7_msg_hint, "Cổng đóng - vui lòng kiểm tra");
+                    }
+                }
+                if (objects.h7_msg_strip != NULL) {
+                    uint32_t strip_col = COL_FREE_BORDER;
+                    if (strcmp(frame->tft_color, "RED") == 0) {
+                        strip_col = COL_BUSY_BORDER;
+                    } else if (strcmp(frame->tft_color, "YELLOW") == 0) {
+                        strip_col = 0xF59E0Bu;
+                    }
+                    lv_obj_set_style_bg_color(objects.h7_msg_strip, lv_color_hex(strip_col), 0);
+                }
             }
             update_gate_badge();
             break;

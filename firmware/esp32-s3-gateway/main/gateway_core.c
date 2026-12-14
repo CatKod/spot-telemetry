@@ -226,7 +226,7 @@ void gw_decide(gw_direction_t dir, const gw_context_t *ctx, gw_decision_t *out) 
 
         /* 6. Co OCR -> mo. Do tin cay thap -> van mo nhung can review. */
         if (ocr[0] != '\0') {
-            decision_open(out, GW_ACTION_OPENED_AUTO, "XIN CHAO - CHAO BAN", "GREEN", 5000);
+            decision_open(out, GW_ACTION_OPENED_AUTO, ocr, "GREEN", 5000);
             if (ctx->ocr_confidence < 0.6f) {
                 out->needs_review = true;
                 snprintf(out->tft_color, sizeof(out->tft_color), "YELLOW");
@@ -258,11 +258,11 @@ void gw_decide(gw_direction_t dir, const gw_context_t *ctx, gw_decision_t *out) 
 
     /* 10. So sanh bien so: khop -> mo; lech > 1 ky tu -> can admin. */
     if (gw_plate_fuzzy_match(ctx->session_plate, ocr, 1)) {
-        decision_open(out, GW_ACTION_OPENED_AUTO, "CAM ON - HEN GAP LAI", "GREEN", 5000);
+        decision_open(out, GW_ACTION_OPENED_AUTO, ocr, "GREEN", 5000);
         return;
     }
 
-    snprintf(out->tft_msg, sizeof(out->tft_msg), "LECH BIEN SO - CAN ADMIN");
+    snprintf(out->tft_msg, sizeof(out->tft_msg), "LECH: %s", ocr);
     snprintf(out->tft_color, sizeof(out->tft_color), "YELLOW");
     out->open = false;
     out->gate = GW_GATE_CLOSED;
