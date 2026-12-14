@@ -129,13 +129,13 @@ Deno.serve(async (req: Request) => {
     }
 
     if (type === "gate_event") {
-      const direction = payload.direction === "OUT" ? "OUT" : "IN";
       const rfidUid = typeof payload.rfid_uid === "string" && payload.rfid_uid.trim() ? payload.rfid_uid.trim().toUpperCase() : null;
       const plate = typeof payload.plate === "string" && payload.plate.trim() ? payload.plate.trim().toUpperCase() : null;
       const conf = typeof payload.plate_confidence === "number" ? payload.plate_confidence : 0;
-      const action = typeof payload.action_taken === "string" ? payload.action_taken : "OPENED_AUTO";
       const imageUrl = typeof payload.image_url === "string" ? payload.image_url : null;
 
+      let direction: "IN" | "OUT" = payload.direction === "OUT" ? "OUT" : "IN";
+      let action = typeof payload.action_taken === "string" ? payload.action_taken : "OPENED_AUTO";
       let matchedSessionId: string | null = null;
 
       if (rfidUid) {
@@ -150,17 +150,18 @@ Deno.serve(async (req: Request) => {
           prefer: "resolution=ignore-duplicates,return=minimal",
         });
 
-        // Tim phien ACTIVE cua the nay
+        // Quyet dinh VAO / RA dua tren trang thai the RFID (khong chan theo OCR):
+        // - Chua co phien ACTIVE -> IN (tao phien ACTIVE)
+        // - Da co phien ACTIVE   -> OUT (ket thuc phien -> COMPLETED)
         const activeRows = await pgRest(
-          `parking_sessions?rfid_uid=eq.${encodeURIComponent(rfidUid)}&status=eq.ACTIVE&select=id&limit=1`,
+          `parking_sessions?rfid_uid=eq.${encodeURIComponent(rfidUid)}&status=eq.ACTIVE&select=id,time_in&limit=1`,
           "GET",
         );
-        const existingId: string | null = activeRows?.[0]?.id ?? null;
+        const existing = activeRows?.[0] as { id: string; time_in?: string } | undefined;
 
-        if (direction === "IN" && (action === "OPENED_AUTO" || action === "OPENED_ADMIN")) {
-          if (existingId) {
-            matchedSessionId = existingId;
-          } else {
+        if (!existing) {
+          direction = "IN";
+          if (action !== "DENIED_FULL") {
             const inserted = await pgRest("parking_sessions", "POST", [{
               rfid_uid: rfidUid,
               plate_in: plate,
@@ -173,25 +174,25 @@ Deno.serve(async (req: Request) => {
             });
             matchedSessionId = inserted?.[0]?.id ?? null;
           }
-        } else if (direction === "OUT" && existingId) {
-          matchedSessionId = existingId;
-          if (action === "OPENED_AUTO" || action === "OPENED_ADMIN") {
-            await pgRest(`parking_sessions?id=eq.${encodeURIComponent(existingId)}`, "PATCH", {
-              plate_out: plate,
-              plate_image_out_url: imageUrl,
-              status: "COMPLETED",
-              time_out: nowIso,
-            }, {
-              prefer: "return=minimal",
-            });
-          } else if (action === "DENIED_MISMATCH") {
-            await pgRest(`parking_sessions?id=eq.${encodeURIComponent(existingId)}`, "PATCH", {
-              plate_out: plate,
-              status: "ALERT_MISMATCH",
-            }, {
-              prefer: "return=minimal",
-            });
+        } else {
+          direction = "OUT";
+          matchedSessionId = existing.id;
+          // Tinh phi gui xe co ban: 5.000 VND / gio (toi thieu 5.000 VND)
+          const elapsedMs = existing.time_in ? Math.max(0, Date.now() - Date.parse(existing.time_in)) : 0;
+          const hours = Math.max(1, Math.ceil(elapsedMs / 3_600_000));
+          const feeAmount = hours * 5000;
+          if (action === "DENIED_MISMATCH") {
+            action = "OPENED_AUTO";
           }
+          await pgRest(`parking_sessions?id=eq.${encodeURIComponent(existing.id)}`, "PATCH", {
+            plate_out: plate,
+            plate_image_out_url: imageUrl,
+            status: "COMPLETED",
+            time_out: nowIso,
+            fee_amount: feeAmount,
+          }, {
+            prefer: "return=minimal",
+          });
         }
       }
 
@@ -207,7 +208,7 @@ Deno.serve(async (req: Request) => {
         prefer: "return=minimal",
       });
 
-      return json({ ok: true, type: "gate_event", session_id: matchedSessionId });
+      return json({ ok: true, type: "gate_event", direction, session_id: matchedSessionId });
     }
 
     return json({ ok: false, error: `Unknown type: ${String(type)}` }, 400);
