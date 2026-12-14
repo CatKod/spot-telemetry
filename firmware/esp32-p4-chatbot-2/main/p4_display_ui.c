@@ -469,9 +469,9 @@ bool p4_ui_init(void)
         lv_obj_clean(objects.chat_list);
     }
     if (objects.chat_sub != NULL) {
-        lv_label_set_text(objects.chat_sub, "Dang khoi dong Needle2 AI...");
+        lv_label_set_text(objects.chat_sub, "Loading Needle2 AI...");
     }
-    add_bubble_locked("Dang nap mo hinh AI Needle2 (13.7 MB)...", false);
+    add_bubble_locked("Loading Needle2 AI model (13.7 MB)...", false);
     _lock_release(&s_lvgl_lock);
 
     xTaskCreate(lvgl_port_task, "lvgl_ui", P4_LVGL_STACK_SIZE, NULL, P4_LVGL_TASK_PRIO, NULL);

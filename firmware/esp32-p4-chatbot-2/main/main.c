@@ -79,6 +79,7 @@
 
 static nd_model     s_model;
 static nd_grammar   s_grammar;
+static bool         s_ui_chat_enabled = false;
 static uint8_t     *s_blob;                  /* the model, resident in PSRAM */
 static size_t       s_blob_size;
 /* Reasoning is off by default.
@@ -613,29 +614,35 @@ static void tool_parking_status(const char *args)
         int  free_slots = 0;
         char reason[40] = "";
 
-        if (port_link_s3_tool_call("GET_SLOTS", NULL, 1500, &free_slots, reason, sizeof(reason))) {
-            char ui_msg[96];
+        if (port_link_s3_tool_call("GET_SLOTS", NULL, 6000, &free_slots, reason, sizeof(reason))) {
             printf("ACT count_free_slots free=%d source=tool\n", free_slots);
-            snprintf(ui_msg, sizeof(ui_msg), "Hien con %d/%d cho trong tai bai do xe.", free_slots, P4_LINK_SLOT_COUNT);
-            p4_ui_add_bot_msg(ui_msg);
+            if (s_ui_chat_enabled) {
+                char ui_msg[96];
+                snprintf(ui_msg, sizeof(ui_msg), "[count_free_slots] %d/%d free slots.", free_slots, P4_LINK_SLOT_COUNT);
+                p4_ui_add_bot_msg(ui_msg);
+            }
         } else {
-            char ui_msg[96];
             printf("ACT count_free_slots unknown reason=%s\n", reason);
-            snprintf(ui_msg, sizeof(ui_msg), "Chua ket noi S3 (%s), chua lay duoc so cho trong.", reason[0] ? reason : "timeout");
-            p4_ui_add_bot_msg(ui_msg);
+            if (s_ui_chat_enabled) {
+                char ui_msg[96];
+                snprintf(ui_msg, sizeof(ui_msg), "[count_free_slots] unknown (%s).", reason[0] ? reason : "timeout");
+                p4_ui_add_bot_msg(ui_msg);
+            }
         }
         fflush(stdout);
         return;
     }
     {
-        char ui_msg[96];
         printf("ACT count_free_slots free=%d occupied=%d gate=%s source=ctx\n", ctx.free_count,
                ctx.occupied_count, ctx.gate_open ? "OPEN" : "CLOSED");
-        snprintf(ui_msg, sizeof(ui_msg), "Con %d/%d cho trong (%d xe dang do). Cong: %s.",
-                 ctx.free_count, P4_LINK_SLOT_COUNT, ctx.occupied_count,
-                 ctx.gate_open ? "MO" : "DONG");
-        p4_ui_add_bot_msg(ui_msg);
-        p4_ui_sync_ctx(&ctx, port_link_s3_online());
+        if (s_ui_chat_enabled) {
+            char ui_msg[112];
+            snprintf(ui_msg, sizeof(ui_msg), "[count_free_slots] %d/%d free (%d occupied), gate: %s.",
+                     ctx.free_count, P4_LINK_SLOT_COUNT, ctx.occupied_count,
+                     ctx.gate_open ? "OPEN" : "CLOSED");
+            p4_ui_add_bot_msg(ui_msg);
+            p4_ui_sync_ctx(&ctx, port_link_s3_online());
+        }
     }
     fflush(stdout);
 }
@@ -677,10 +684,10 @@ static void tool_find_car(const char *args)
             char card_arg[8];
 
             snprintf(card_arg, sizeof(card_arg), "%04.0f", card);
-            ok = port_link_s3_tool_call("CHECK_CARD", card_arg, 1500, &free_slots, reason,
+            ok = port_link_s3_tool_call("CHECK_CARD", card_arg, 6000, &free_slots, reason,
                                         sizeof(reason));
         } else {
-            ok = port_link_s3_tool_call("GET_SESSION", plate, 1500, &free_slots, reason,
+            ok = port_link_s3_tool_call("GET_SESSION", plate, 6000, &free_slots, reason,
                                         sizeof(reason));
         }
 
@@ -696,18 +703,18 @@ static void tool_find_car(const char *args)
         }
         printf("\n");
         fflush(stdout);
-        {
+        if (s_ui_chat_enabled) {
             char ui_msg[128];
             if (ok) {
                 if (has_plate)
-                    snprintf(ui_msg, sizeof(ui_msg), "Da tra cuu bien so %s (S3 OK).", plate);
+                    snprintf(ui_msg, sizeof(ui_msg), "[find_car] plate=%s: OK (S3).", plate);
                 else
-                    snprintf(ui_msg, sizeof(ui_msg), "Da tra cuu the %04.0f (S3 OK).", card);
+                    snprintf(ui_msg, sizeof(ui_msg), "[find_car] card=%04.0f: OK (S3).", card);
             } else {
                 if (has_plate)
-                    snprintf(ui_msg, sizeof(ui_msg), "Chua tra duoc xe %s (%s).", plate, reason[0] ? reason : "timeout");
+                    snprintf(ui_msg, sizeof(ui_msg), "[find_car] plate=%s: %s.", plate, reason[0] ? reason : "not_found");
                 else
-                    snprintf(ui_msg, sizeof(ui_msg), "Chua tra duoc the %04.0f (%s).", card, reason[0] ? reason : "timeout");
+                    snprintf(ui_msg, sizeof(ui_msg), "[find_car] card=%04.0f: %s.", card, reason[0] ? reason : "not_found");
             }
             p4_ui_add_bot_msg(ui_msg);
         }
@@ -756,7 +763,8 @@ static void tool_chat_reply(const char *args)
         if (!strcmp(CHAT_TABLE[i].kind, kind)) {
             printf("ACT chat_reply kind=%s reply=%s\n", kind, CHAT_TABLE[i].text);
             fflush(stdout);
-            p4_ui_add_bot_msg(CHAT_TABLE[i].text);
+            if (s_ui_chat_enabled)
+                p4_ui_add_bot_msg(CHAT_TABLE[i].text);
             return;
         }
     }
@@ -842,7 +850,8 @@ static void dispatch_call(const char *generated)
 
     if (n_calls == 0) {
         printf("ACT none\n");
-        p4_ui_add_bot_msg("Xin loi, toi chi ho tro dem cho trong va tra cuu xe (khong duoc phep mo cong).");
+        if (s_ui_chat_enabled)
+            p4_ui_add_bot_msg("Sorry, I cannot perform that action.");
     } else
         printf("EVT tool_calls=%d\n", n_calls);
     fflush(stdout);
@@ -3848,7 +3857,7 @@ void app_main(void)
     s_dual = 1;
 
     printf("\n---- prefix priming (one time) ----\n");
-    p4_ui_set_status("Dang chuan bi AI (prime)...");
+    p4_ui_set_status("Priming AI prefix...");
     if (prime_prefix() < 0)
         return;
     heap_report("after_prime");
@@ -3867,8 +3876,9 @@ void app_main(void)
 
     printf("\nEVT READY - type a request, or !help\n\n");
     fflush(stdout);
-    p4_ui_set_status("San sang | Needle2 AI");
-    p4_ui_add_bot_msg("Xin chao! Hoi toi ve cho trong hoac tim xe theo bien so / the RFID.");
+    s_ui_chat_enabled = true;
+    p4_ui_set_status("Ready | Needle2 AI");
+    p4_ui_add_bot_msg("Hello. I am the parking lot assistant.");
 
     for (;;) {
         char line[ND_LINE_MAX];
@@ -3898,7 +3908,7 @@ void app_main(void)
             char *p = line;
             while (*p && (unsigned char)*p >= 128)
                 p++;
-            if (*p == '!')
+            if (p != line)
                 memmove(line, p, strlen(p) + 1);
         }
 
@@ -4079,9 +4089,9 @@ void app_main(void)
         } else {
             p4_ui_show_screen(1);
             p4_ui_add_user_msg(line);
-            p4_ui_set_status("Dang suy nghi...");
+            p4_ui_set_status("Thinking...");
             run_inference(line);
-            p4_ui_set_status("San sang | Needle2 AI");
+            p4_ui_set_status("Ready | Needle2 AI");
         }
         fflush(stdout);
     }
