@@ -17,8 +17,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-const LEGACY_ANON_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imlkd3djbHp6bnZxaGV5eWVpd2lxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwOTEzMzYsImV4cCI6MjExMjY2NzMzNn0.L-qPGSAi2z0KVuYM3ha--gz9m8iDWaegfO6HmT_jjAE";
+const INGEST_KEY = Deno.env.get("INGEST_API_KEY") ?? "";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -53,9 +52,10 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: "Method not allowed" }, 405);
   }
 
-  // Kiem tra apikey tu ESP32-S3 (tuong thich ca legacy anon key, publishable key va service key)
+  // Kiem tra apikey tu ESP32-S3 doi chieu voi bien moi truong runtime (KHONG hardcode key)
   const apiKey = req.headers.get("apikey") ?? "";
-  if (apiKey !== LEGACY_ANON_KEY && apiKey !== ANON_KEY && apiKey !== SERVICE_KEY) {
+  const validKeys = [INGEST_KEY, ANON_KEY, SERVICE_KEY].filter((k) => k.length > 0);
+  if (validKeys.length > 0 && !validKeys.includes(apiKey)) {
     return json({ ok: false, error: "Unauthorized" }, 401);
   }
 

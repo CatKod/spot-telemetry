@@ -19,13 +19,16 @@
 
 #define TAG "port_cloud"
 
-/* Co the ghi de trong spot_secrets.local.h; mac dinh tro thang Supabase Edge Function */
-#ifndef SPOT_CLOUD_INGEST_URL
-#define SPOT_CLOUD_INGEST_URL "https://idwwclzznvqheyyeiwiq.supabase.co/functions/v1/ingest-telemetry"
+/* Cau hinh tu `firmware/shared/spot_secrets.local.h` (bi .gitignore loai).
+ * KHONG hardcode URL hay API key trong file nguon nay. */
+#ifndef SPOT_CLOUD_ENABLED
+#define SPOT_CLOUD_ENABLED 0
 #endif
-
+#ifndef SPOT_CLOUD_INGEST_URL
+#define SPOT_CLOUD_INGEST_URL ""
+#endif
 #ifndef SPOT_CLOUD_API_KEY
-#define SPOT_CLOUD_API_KEY "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imlkd3djbHp6bnZxaGV5eWVpd2lxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwOTEzMzYsImV4cCI6MjExMjY2NzMzNn0.L-qPGSAi2z0KVuYM3ha--gz9m8iDWaegfO6HmT_jjAE"
+#define SPOT_CLOUD_API_KEY ""
 #endif
 
 #define CLOUD_QUEUE_LEN  8
@@ -89,6 +92,14 @@ static void cloud_tx_task(void *arg)
 void port_cloud_start(void)
 {
     if (s_started) {
+        return;
+    }
+#if !SPOT_CLOUD_ENABLED
+    ESP_LOGW(TAG, "SPOT_CLOUD_ENABLED=0 -> bo qua HTTPS ingest (cau hinh trong spot_secrets.local.h)");
+    return;
+#endif
+    if (SPOT_CLOUD_INGEST_URL[0] == '\0' || SPOT_CLOUD_API_KEY[0] == '\0') {
+        ESP_LOGW(TAG, "thieu SPOT_CLOUD_INGEST_URL / SPOT_CLOUD_API_KEY -> bo qua HTTPS ingest");
         return;
     }
     s_queue = xQueueCreate(CLOUD_QUEUE_LEN, sizeof(cloud_msg_t));

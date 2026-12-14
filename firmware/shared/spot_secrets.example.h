@@ -30,4 +30,10 @@
 /* Prefix topic. Phai khop `MQTT_TOPIC_PREFIX` cua services/mqtt-bridge. */
 #define SPOT_MQTT_TOPIC_PREFIX "spot-telemetry"
 
+/* Day HTTPS truc tiep len Supabase Edge Function (khong can mqtt-bridge).
+ * Dien gia tri THAT vao `spot_secrets.local.h` (bi .gitignore loai). */
+#define SPOT_CLOUD_ENABLED 0
+#define SPOT_CLOUD_INGEST_URL "https://<project-ref>.supabase.co/functions/v1/ingest-telemetry"
+#define SPOT_CLOUD_API_KEY ""
+
 #endif /* SPOT_SECRETS_LOCAL_H */

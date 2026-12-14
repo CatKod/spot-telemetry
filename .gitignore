@@ -9,10 +9,14 @@
 *.pem
 *.key
 
-# Cau hinh Wi-Fi / MQTT THAT cho board. Copy tu `*.example.h` roi dien tay;
-# hai file `.local.h` nay khong bao gio duoc commit (repo PUBLIC).
+# Cau hinh Wi-Fi / MQTT / Cloud THAT cho board. Copy tu `*.example.h` roi dien tay;
+# cac file `*.local.h` nay khong bao gio duoc commit (repo PUBLIC).
 firmware/**/wifi_secrets.local.h
 firmware/**/spot_secrets.local.h
+firmware/**/cloud_secrets.local.h
+firmware/**/*.local.h
+supabase/.temp/
+supabase/.branches/
 
 # ==========================================
 # Node / Monorepo / Web / Cloudflare / Vercel
