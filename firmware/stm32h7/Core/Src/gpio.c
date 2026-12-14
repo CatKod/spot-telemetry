@@ -118,14 +118,6 @@ void MX_GPIO_Init(void)
   /*Configure GPIO pins : IR_SLOT_5_Pin IR_SLOT_10_Pin IR_SLOT_4_Pin */
   GPIO_InitStruct.Pin = IR_SLOT_5_Pin|IR_SLOT_10_Pin|IR_SLOT_4_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  /*
-   * PULL-UP, khong phai NOPULL: module do line xuat kieu open-collector
-   * (qua LM393), nen khi KHONG co vat can no chi "nha" chan ra, khong keo
-   * len. De NOPULL thi chan tha noi va mask nhay loan — do that truoc khi
-   * sua: 1111100000 -> 1111111111 -> 1111101110 trong 1 giay, du khong ai
-   * cham vao cam bien. Co tro keo len, muc CAO = trong, muc THAP = co vat
-   * can, dung voi `SLOT_IO_ACTIVE_LOW 1`.
-   */
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 

@@ -46,19 +46,40 @@ static void write_cmd(uint8_t cmd) {
     cs_high();
 }
 
-static void write_data(const uint8_t *data, uint16_t len) {
-    if (len == 0u) {
-        return;
-    }
-    dc_data();
+/*
+ * Vien lenh + tham so: CS giu THAP suot ca cum.
+ *
+ * ST7796 (va phan lon panel SPI) yeu cau CS giu low tu byte lenh toi het byte
+ * tham so cua lenh do. Ban truoc ha CS sau MOI lan truyen, nen lenh va tham so
+ * cua no bi tach thanh 2 transaction — panel hieu do la 2 lenh roi rac va bo
+ * qua tham so. Trieu chung: init "chay" khong loi (SPI van gui du byte, HAL
+ * tra HAL_OK) nhung man hinh khong bao gio sang hinh dung.
+ */
+static void write_cmd_args(uint8_t cmd, const uint8_t *args, uint16_t len) {
+    dc_cmd();
     cs_low();
-    (void)HAL_SPI_Transmit(&hspi2, (uint8_t *)data, len, 500);
+    (void)HAL_SPI_Transmit(&hspi2, &cmd, 1, 50);
+    if (len > 0u) {
+        dc_data();
+        (void)HAL_SPI_Transmit(&hspi2, (uint8_t *)args, len, 500);
+    }
     cs_high();
 }
 
-static void write_data8(uint8_t value) { write_data(&value, 1); }
+static void write_reg8(uint8_t cmd, uint8_t value) { write_cmd_args(cmd, &value, 1); }
 
-static void set_window(int x, int y, int w, int h) {
+/*
+ * Mo cua so ghi va giu CS THAP khi tra ve.
+ *
+ * Day la cung mot loi voi `write_cmd_args`: ban cu gui CASET bang write_cmd()
+ * (CS thap -> cao) roi gui tham so bang mot ham write_data() rieng (CS thap ->
+ * cao lan nua). Neu panel yeu cau CS giu lien suot cum lenh, no khong bao gio
+ * nhan duoc 4 byte toa do -> cua so luon la (0,0,0,0) -> toan bo RAM hien thi
+ * giu nguyen trang thai khoi tao (trang xam deu), du init sequence dung.
+ *
+ * Ham nay de CS thap khi tra ve; nguoi goi phai gui pixel roi cs_high().
+ */
+static void set_window_open(int x, int y, int w, int h) {
     int x1 = x;
     int y1 = y;
     int x2 = x + w - 1;
@@ -68,11 +89,26 @@ static void set_window(int x, int y, int w, int h) {
                         (uint8_t)(x2 & 0xFF)};
     uint8_t raset[4] = {(uint8_t)(y1 >> 8), (uint8_t)(y1 & 0xFF), (uint8_t)(y2 >> 8),
                         (uint8_t)(y2 & 0xFF)};
-    write_cmd(ST_CASET);
-    write_data(caset, sizeof(caset));
-    write_cmd(ST_RASET);
-    write_data(raset, sizeof(raset));
-    write_cmd(ST_RAMWR);
+
+    cs_low();
+
+    uint8_t cmd = ST_CASET;
+    dc_cmd();
+    (void)HAL_SPI_Transmit(&hspi2, &cmd, 1u, 50u);
+    dc_data();
+    (void)HAL_SPI_Transmit(&hspi2, caset, sizeof(caset), 500u);
+
+    cmd = ST_RASET;
+    dc_cmd();
+    (void)HAL_SPI_Transmit(&hspi2, &cmd, 1u, 50u);
+    dc_data();
+    (void)HAL_SPI_Transmit(&hspi2, raset, sizeof(raset), 500u);
+
+    cmd = ST_RAMWR;
+    dc_cmd();
+    (void)HAL_SPI_Transmit(&hspi2, &cmd, 1u, 50u);
+    dc_data();
+    /* CS van THAP — pixel gui tiep ngay sau day trong cung transaction. */
 }
 
 /* ---- Font 5x7 ----------------------------------------------------------- */
@@ -180,6 +216,37 @@ static const uint8_t font5x7[96][5] = {
     /* 0x7F DEL */ {0x00, 0x00, 0x00, 0x00, 0x00},
 };
 
+/* ---- Doi chieu panel qua MISO ------------------------------------------- */
+
+/*
+ * ST7796 tra ve 3 byte ID khi gui lenh 0x04 (RDDID): 0x00, 0x77, 0x96.
+ * Bien duoi day KHONG static de doc duoc qua ST-Link trong luc MCU dang chay
+ * (`-r32 <addr> 1`). Neu ca 4 byte deu 0x00 hoac 0xFF thi panel khong tra loi
+ * — tin hieu khong toi duoc panel (sai day/sai chan), va moi thay doi trong
+ * init sequence deu vo nghia. Neu thay 00 77 96 thi panel song, loi nam trong
+ * chuoi khoi tao.
+ */
+volatile uint8_t g_tft_id[4];
+volatile uint8_t g_tft_probe_done;
+
+static void tft_probe_id(void) {
+    uint8_t cmd = 0x04u;
+    uint8_t tx[4] = {0xFFu, 0xFFu, 0xFFu, 0xFFu}; /* dummy clock day byte ra */
+    uint8_t rx[4] = {0u, 0u, 0u, 0u};
+
+    dc_cmd();
+    cs_low();
+    (void)HAL_SPI_Transmit(&hspi2, &cmd, 1u, 50u);
+    dc_data();
+    (void)HAL_SPI_TransmitReceive(&hspi2, tx, rx, 4u, 200u);
+    cs_high();
+
+    for (int i = 0; i < 4; i++) {
+        g_tft_id[i] = rx[i];
+    }
+    g_tft_probe_done = 1u;
+}
+
 /* ---- Khoi tao ----------------------------------------------------------- */
 
 bool tft_init(void) {
@@ -189,24 +256,69 @@ bool tft_init(void) {
     HAL_GPIO_WritePin(LCD_RST_GPIO_Port, LCD_RST_Pin, GPIO_PIN_SET);
     HAL_Delay(120);
 
+    /* Doi chieu panel truoc khi gui bat ky lenh khoi tao nao. */
+    tft_probe_id();
+
     write_cmd(ST_SWRESET);
-    HAL_Delay(120);
+    HAL_Delay(10);
     write_cmd(ST_SLPOUT);
     HAL_Delay(120);
 
-    /* COLMOD: RGB565. */
-    write_cmd(ST_COLMOD);
-    write_data8(ST_COLMOD_VALUE);
+    /*
+     * Chuoi khoi tao duoi day DUOC CHEP NGUYEN VAN tu project da chay duoc tren
+     * dung module 3.5" nay:
+     *   D:\STM32IDE\Test_Screen\Core\Src\lcd_spi.c, ham LCD_Init()
+     * (ban do da ve duoc nen do + ngoi sao vang tren panel that).
+     *
+     * Khac biet so voi ban chen tay truoc do trong repo — va la ly do ban do
+     * khong hien gi:
+     *
+     *   1. THIEU `0xC0` (PWCTRL1) = {0x80, 0x64}. Khong co no thi dien ap
+     *      VGH/VGL khong duoc dat; panel khong the hien hinh du da gui DISPON.
+     *   2. `0xE8` (PWCTRL3 / power sequence) phai la 2 byte {0x40, 0x8A};
+     *      ban cu chi gui 1 byte nen byte thu 2 bi panel hieu la lenh roi rac.
+     *   3. THIEU `0xF0 = 0x3C` truoc `0xF0 = 0x69`. Day la buoc thoat khoi che
+     *      do lenh mo rong mot cach dung dan truoc khi khoa lai.
+     *   4. Gamma phai dung bo cua ban chay duoc, khong phai bo "tham khao".
+     *   5. Khong gui `0x13` (NORMAL MODE ON) — ban chay duoc khong gui, va
+     *      ST7796 sau SWRESET da o normal mode.
+     */
+    write_reg8(0xF0, 0xC3); /* Command Set Control: bat key */
+    write_reg8(0xF0, 0x96); /* mo khoa lenh mo rong */
+    write_reg8(0x36, ST_MADCTL_VALUE); /* MADCTL */
+    write_reg8(0x3A, ST_COLMOD_VALUE); /* COLMOD: RGB565 */
+    write_reg8(0xB4, 0x01);            /* INVCTRL */
 
-    /* MADCTL: huong man. */
-    write_cmd(ST_MADCTL);
-    write_data8(ST_MADCTL_VALUE);
+    {
+        static const uint8_t disctrl[2] = {0x80, 0x02}; /* B6: 2 byte */
+        write_cmd_args(0xB6, disctrl, sizeof(disctrl));
+    }
+    {
+        static const uint8_t pwctrl1[2] = {0x80, 0x64}; /* C0: THIEU o ban cu */
+        write_cmd_args(0xC0, pwctrl1, sizeof(pwctrl1));
+    }
+    write_reg8(0xC1, 0x13); /* PWCTRL2 */
+    write_reg8(0xC5, 0x1A); /* VCOM (ban chay duoc dung 0x1A, khong phai 0x1F) */
+    {
+        static const uint8_t pwseq[2] = {0x40, 0x8A}; /* E8: 2 byte */
+        write_cmd_args(0xE8, pwseq, sizeof(pwseq));
+    }
+    {
+        /* Gamma cua ban da chay duoc tren dung module nay. */
+        static const uint8_t gamma_pos[] = {0xF0, 0x09, 0x13, 0x12, 0x12, 0x2B, 0x3C,
+                                            0x44, 0x4B, 0x1B, 0x18, 0x17, 0x23, 0x24};
+        static const uint8_t gamma_neg[] = {0xF0, 0x09, 0x13, 0x0C, 0x0D, 0x27, 0x3B,
+                                            0x44, 0x4D, 0x0B, 0x17, 0x17, 0x23, 0x24};
+        write_cmd_args(0xE0, gamma_pos, sizeof(gamma_pos));
+        write_cmd_args(0xE1, gamma_neg, sizeof(gamma_neg));
+    }
 
-    /* Inversion: panel ST7796 thuong can bat. */
+    write_reg8(0xF0, 0x3C); /* disable command 2 — THIEU o ban cu */
+    write_reg8(0xF0, 0x69); /* khoa lai command set */
+
     write_cmd(ST_INVON);
-
     write_cmd(ST_DISPON);
-    HAL_Delay(20);
+    HAL_Delay(120);
 
     tft_backlight(true);
     tft_fill(TFT_BLACK);
@@ -244,31 +356,40 @@ void tft_fill_rect(int x, int y, int w, int h, uint16_t color) {
         return;
     }
 
-    set_window(x, y, w, h);
+    set_window_open(x, y, w, h);
 
     /*
      * Gui theo tung khoi 64 pixel de giam so lan goi HAL_SPI_Transmit ma van
      * khong can cap phat bo dem 15 360 byte tren stack (DTCMRAM chi 128 KB).
      */
     uint8_t chunk[128];
-    for (int i = 0; i < 64; i += 2) {
+    /*
+     * 128 byte = 64 pixel RGB565. Truoc day vong lap dung `i < 64` buoc 2, tuc
+     * chi ghi 32 pixel dau (chunk[0..63]) trong khi vong gui ben duoi gui toi
+     * `pixels * 2` = 128 byte khi pixels = 64. Nua sau cua `chunk` vi vay la
+     * RAC TREN STACK: moi dai 64 pixel ra 32 pixel dung mau + 32 pixel nhieu.
+     * Man hinh hien dung mau o nua trai moi o va nhieu o nua phai.
+     */
+    for (int i = 0; i < 128; i += 2) {
         chunk[i] = (uint8_t)(color >> 8);
         chunk[i + 1] = (uint8_t)(color & 0xFF);
     }
 
     int total = w * h;
     int sent = 0;
+    /*
+     * CS da THAP tu set_window_open() va DC da la data: gui lien mach khong
+     * keo CS len giua cac khoi, chi ha khi het.
+     */
     while (sent < total) {
         int pixels = total - sent;
         if (pixels > 64) {
             pixels = 64;
         }
-        dc_data();
-        cs_low();
         (void)HAL_SPI_Transmit(&hspi2, chunk, (uint16_t)(pixels * 2), 500);
-        cs_high();
         sent += pixels;
     }
+    cs_high();
 }
 
 void tft_draw_rect(int x, int y, int w, int h, uint16_t color) {

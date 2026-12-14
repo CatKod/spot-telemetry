@@ -2,10 +2,14 @@
  * @file tft_st7796.h
  * @brief Man hinh 3.5" ST7796U tren SPI2 + dieu khien chan dieu khien.
  *
- * Chan (xem docs/pinout-diagram.md):
+ * Chan (xem docs/pinout-diagram.md va stm32h7.ioc):
  *   LCD_CS  PB12   LCD_RS (DC)  PD8
  *   LCD_RST PD9    LED (BL)     PD10
- *   SCK/MOSI/MISO: SPI2 (PD3/PB15/PB14)
+ *   SCK/MOSI/MISO: SPI2 (PB13/PB15/PB14) @ 12 MHz
+ *
+ * Ghi chu: ban truoc ghi SCK la PD3 — sai. `.ioc` va `spi.c` deu dung
+ * PB13/PB14/PB15 (AF5). Neu doc comment cu ma cam day vao PD3 thi man hinh
+ * khong bao gio nhan duoc lenh.
  *
  * Khong dung DMA: 320x480 RGB565 = 307 200 byte moi lan ve ca man. Thoi gian
  * tai 12 MHz ~ 205 ms — chi chap nhan khi ve lai toan bo, nen ta ve tung o

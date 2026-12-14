@@ -41,7 +41,15 @@ flowchart LR
 | Thiết bị / Ngoại vi | Vị trí trên Header Board | Ngoại vi STM32H7 | Chân (CubeMX) | Ghi chú |
 | :--- | :--- | :--- | :--- | :--- |
 | **RFID RC522 (3.3V)** | Cạnh trên, cụm `I–L` (4 cột liền) | `SPI1` (3 MHz) + 2 GPIO | `PA4`(`RFID_CS`), `PA5`(SCK), `PA6`(MISO), `PA7`(MOSI), `PB0`(`RFID_RST`) | Cắm 1 bó 5 dây liền nhau. Cấp **3.3V**. |
-| **Màn 3.5" TFT — SPI (`ST7796U`)** | Cạnh trên, cụm `W–Z` (4 cột liền) | `SPI2` (24 MHz) + 4 GPIO | `PB13`(SCK), `PB15`(`SDI`/MOSI), `PB14`(`SDO`/MISO), `PB12`(`LCD_CS`), `PD8`(`LCD_RS`), `PD9`(`LCD_RST`), `PD10`(`LED`) | Đồng bộ tên chân & tốc độ Very High theo `Sơ đồ chân STM32.txt`. |
+| **Màn 3.5" TFT — SPI (`ST7796U`)** | Cạnh trên, cụm `W–Z` (4 cột liền) | `SPI2` (12 MHz) + 4 GPIO | `PB13`(SCK), `PB15`(`SDI`/MOSI), `PB14`(`SDO`/MISO), `PB12`(`LCD_CS`), `PD8`(`LCD_RS`), `PD9`(`LCD_RST`), `PD10`(`LED`) | Đồng bộ tên chân & tốc độ Very High theo `Sơ đồ chân STM32.txt`. ⚠️ **`PD9` (`LCD_RST`) đã hỏng trên board hiện tại** — xem ghi chú dưới bảng. |
+
+> ⚠️ **`PD9` (`LCD_RST`) hỏng — đã xác nhận bằng thực nghiệm (2026-12-14).**
+>
+> Triệu chứng khi `RST` không hoạt động: **đèn nền sáng đều, màn trắng xám, không hình** — kể cả khi init sequence đúng và MCU không fault (`CFSR = 0`). Lý do: panel không nhận được xung reset nên không bao giờ rời trạng thái POR, mọi lệnh `SWRESET`/`SLPOUT` sau đó đều vô nghĩa.
+>
+> Bài học chẩn đoán: **đèn nền sáng KHÔNG chứng minh `tft_init()` đã chạy** — `MX_GPIO_Init()` trong `gpio.c` đã kéo `LED_Pin` lên HIGH ngay từ đầu, trước cả `app_init()`.
+>
+> Nếu `PD9` vẫn hỏng: cần nối `LCD_RST` sang một GPIO dự phòng khác và sửa `LCD_RST_Pin`/`LCD_RST_GPIO_Port` trong `Core/Inc/main.h` + `.ioc`, rồi build lại. Bản thân driver **không** có đường phần mềm thay thế (`SWRESET` một mình là không đủ khi chân RST phần cứng bị kẹt ở mức thấp).
 | **Màn 3.5" TFT — Cảm ứng CTP & SD** | Cạnh trên, cụm `T–V` (nằm sát ngay bên trái `SPI2`) | `I2C2` (400 kHz) + EXTI + 2 GPIO | `PB10`(`CTP_SCL`), `PB11`(`CTP_SDA`), `PE14`(`CTP_RST`), `PE15`(`CTP_INT` - EXTI15 Falling Pull-Up), `PE12`(`SD_CS`) | Toàn bộ 12 chân màn 3.5" nằm gọn trong 1 dải liên tiếp `T–Z`. |
 | **Bộ dò line 1 (Ô 1–5)** | Cạnh dưới, **hàng ngoài (Hàng 5)**, cột `O–S` | 5× GPIO Input | `PG14`, `PG12`, `PG10`, `PD7`, `PD5` (`IR_SLOT_1..5`) | **Cắm nguyên 1 giắc Dupont 5-pin liền!** Cấp nguồn 3.3V. |
 | **Bộ dò line 2 (Ô 6–10)** | Cạnh dưới, **hàng trong (Hàng 6)**, cột `O–S` | 5× GPIO Input | `PG15`, `PG13`, `PG11`, `PG9`, `PD6` (`IR_SLOT_6..10`) | **Cắm nguyên 1 giắc Dupont 5-pin liền!** |
