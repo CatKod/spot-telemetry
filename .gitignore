@@ -11,6 +11,11 @@
 
 # Cau hinh Wi-Fi / MQTT / Cloud THAT cho board. Copy tu `*.example.h` roi dien tay;
 # cac file `*.local.h` nay khong bao gio duoc commit (repo PUBLIC).
+#
+# LUU Y: `*.local.h` trong `firmware/shared/` duoc SINH TU DONG tu `.env` boi
+# `tools/gen-firmware-secrets.mjs` (hook CMake goi truoc moi lan build). Dung
+# sua tay chung — sua `.env` roi build lai. Dang ky ca hai cach ten de mot lan
+# sinh tay hoac dat ten khac cung khong lot vao commit.
 firmware/**/wifi_secrets.local.h
 firmware/**/spot_secrets.local.h
 firmware/**/cloud_secrets.local.h

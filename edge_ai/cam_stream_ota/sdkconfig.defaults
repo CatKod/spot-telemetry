@@ -30,6 +30,7 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_ESP_INT_WDT_TIMEOUT_MS=800
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
 
-# Mac dinh ket noi Wi-Fi Tang2
-CONFIG_EDGE_CAM_WIFI_SSID="Tang2"
-CONFIG_EDGE_CAM_WIFI_PASS="oanhvinh"
+# Wi-Fi: KHONG dat SSID/mat khau that o day — file nay duoc commit (repo PUBLIC).
+# Dat trong `.env` (SPOT_WIFI_0_SSID / SPOT_WIFI_0_PASS) roi chay
+# `node tools/gen-firmware-secrets.mjs`; hoac `idf.py menuconfig` tren may minh
+# (sdkconfig bi .gitignore loai). De trong -> CAM bat SoftAP du phong.

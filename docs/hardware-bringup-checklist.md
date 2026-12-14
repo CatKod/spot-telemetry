@@ -24,6 +24,90 @@ Vai trò: trung tâm I/O thời gian thực (10 kênh IR, `RFID RC522`, Servo th
 - [ ] Đo điện áp cấp cho `RFID RC522`: đúng `3.3V ± 5%` (tuyệt đối không cấp `5V`).
 - [ ] Đo điện áp nguồn ngoài cấp cho Servo thanh chắn: đúng `5V ± 5%` (nguồn ngoài 2A–3A), đã nối chung `GND` với `STM32H7`.
 
+### 1.1b. Servo thanh chắn — kết quả chẩn đoán 2026-12-14
+
+Triệu chứng ban đầu: servo chỉ **kêu tách tách nhỏ, trục không quay**, dù tháo rời
+không tải và đã cấp nguồn 5V ngoài + nối chung GND. Servo **quay bình thường khi
+test bằng Arduino**.
+
+Đã loại trừ bằng phép đo thật với ST-Link (`mode=hotplug -r32`):
+
+| Nghi vấn | Phép đo | Kết quả | Kết luận |
+| :--- | :--- | :--- | :--- |
+| Timer không chạy | `TIM3->CR1`, `CCER` | `0x1`, `0x1` | loại trừ |
+| Sai tần số | `PSC=191`, `ARR=19999`, HCLK đo qua `SysTick->LOAD=191999` | 192 MHz / 192 = 1 µs, 19999 µs = **50 Hz** | loại trừ |
+| Sai giá trị xung | quét `CCR1` 500→2500 µs | không mức nào làm servo quay | loại trừ |
+| Chân không xuất xung | `GPIOC->IDR` bit6, `GPIOA->IDR` bit15 | đều toggle `1`/`0` theo duty | loại trừ |
+| Chân PC6 hỏng | thêm kênh song song `TIM2_CH1`/`PA15` (chân đã chạy servo ở dự án SmartHome cũ) | PC6 và PA15 hành xử **y hệt nhau** | loại trừ |
+| Thiếu dòng | cấp nguồn ngoài 5V riêng + chung GND | vẫn tách tách | loại trừ |
+
+**Nguyên nhân thật: kẹt cơ khí trong hộp bánh răng servo.**
+Sau khi tháo ra xoay nhẹ trục bằng tay, servo chạy lại bình thường
+(2026-12-14 17:16, `CCR1` chuyển `0x7D0` = 2000 µs = vị trí MỞ và trục quay thật).
+
+### 1.1c. Hiệu chuẩn góc servo (đo 2026-12-14)
+
+Sau khi servo chạy lại, đo trực tiếp bằng cách ghi `CCR1` qua SWD:
+
+| Xung | Góc thực tế |
+| :--- | :--- |
+| `1000 µs` | `30°` |
+| `2000 µs` | `150°` |
+
+→ **Servo này là loại hành trình 120°, không phải 180°.** Độ dốc
+`120° / 1000 µs = 0.12 °/µs` (`≈ 8 µs mỗi độ`).
+
+Hệ quả: thang đo `0..150°` cần dải xung `750..2000 µs` — `0°` **nằm ngoài** dải
+`1000–2000 µs` hay dùng, nhưng vẫn trong dải phần cứng hiểu được (`500..2500 µs`).
+Firmware vì thế kiểm tra theo dải phần cứng, không theo dải đo được.
+
+**Vị trí thanh chắn chốt như sau:**
+
+| Vị trí | Góc | Xung | `CCR1` |
+| :--- | :--- | :--- | :--- |
+| ĐÓNG | `0°` | `750 µs` | `0x2EE` |
+| MỞ | `90°` | `1500 µs` | `0x5DC` |
+
+`0°` = `1000 − 30×8.333 = 750 µs`; `90°` = `1000 + 60×8.333 = 1500 µs`. Cả hai đều
+nằm trong dải `500..2500 µs` mà servo tiêu chuẩn hiểu là lệnh.
+
+Vì sao MỞ `90°` chứ không phải `150°`: `150°` cần `2000 µs`, sát mép đo được;
+sai số cơ khí + sai số duty IC đẩy vượt mép là kẹt lại. `90°` còn cách `500 µs`,
+và đã đủ mở thanh chắn.
+
+**Cách chỉnh góc** — sửa đúng một con số trong `firmware/stm32h7/Core/Inc/servo.h`:
+
+```c
+#define SERVO_ANGLE_CLOSED_DEG 0    /* ĐÓNG */
+#define SERVO_ANGLE_OPEN_DEG   90   /* MỞ   */
+```
+
+Xung tự suy ra qua `SERVO_PULSE_FOR_ANGLE()`; `#error` chặn ngay lúc biên dịch nếu
+xung rơi ra ngoài dải phần cứng `500..2500 µs`. `servo_set_angle()` kẹp vào **hợp**
+của dải đo được (`30..150`) và hai vị trí ĐÓNG/MỞ — hiện là `0..150`, nên lệnh
+"về `0°`" không bị âm thầm đẩy thành `30°`. Muốn chạy thử một góc bất kỳ:
+`servo_set_angle(45);`.
+
+Kiểm tra số học không cần board: `node tools/test-firmware.mjs` có suite
+`stm32h7_servo_calibration`, chặn cả bốn giá trị `1000/2000` (hai mốc đo) và
+`750/1500` (hai vị trí làm việc).
+
+**Bài học cho lần sau — thứ tự chẩn đoán servo (từ rẻ đến đắt):**
+
+1. **Nghe tiếng.** Có tiếng máy chạy → PWM đã tới, lỗi ở cơ khí hoặc nguồn.
+   Im lặng → lỗi ở dây tín hiệu, chân, hoặc firmware chưa bật PWM.
+2. **Xoay trục bằng tay khi mất điện.** Kẹt cứng / gợn tay → hộp bánh răng hỏng.
+3. **Đo `CCR1` qua SWD** để biết firmware đặt xung gì (xem `tools/servo-sweep.py`).
+4. **Đo `GPIOx->IDR`** để biết xung có thực sự ra chân hay không.
+
+**Ghi chú firmware:** `firmware/stm32h7/Core/Src/tim.c` xuất cùng một xung ra
+**cả hai** chân `PC6` (`TIM3_CH1`) và `PA15` (`TIM2_CH1`). PA15 là chân đã chứng
+minh chạy servo thật trên board này (dự án SmartHome cũ, `GPIO_AF1_TIM2`), nên nếu
+PC6 hỏng thì chỉ cần cắm dây tín hiệu sang PA15 — không phải sửa code.
+
+**Công cụ:** `python tools/servo-sweep.py` kích servo trực tiếp qua SWD, bỏ qua
+firmware đang chạy — dùng để tách bạch lỗi firmware với lỗi phần cứng.
+
 ### 1.2. Build & Flash firmware
 
 - [ ] Kiểm tra toolchain ARM GCC, CMake, Ninja đã cài trên máy:

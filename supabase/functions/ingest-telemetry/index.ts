@@ -52,10 +52,20 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: "Method not allowed" }, 405);
   }
 
-  // Kiem tra apikey tu ESP32-S3 doi chieu voi bien moi truong runtime (KHONG hardcode key)
+  // Kiem tra apikey tu ESP32-S3 doi chieu voi bien moi truong runtime (KHONG hardcode key).
+  //
+  // FAIL-CLOSED co y: neu khong cau hinh duoc key nao thi tu choi, khong cho qua.
+  // Ban truoc viet `validKeys.length > 0 && ...` — nghia la mot lan deploy quen dat
+  // INGEST_API_KEY se mo cong ingest cho toan bo Internet, va khong co gi bao.
+  // Endpoint nay ghi thang vao `parking_sessions` / `gate_events` bang service_role
+  // key, nen "ho mo" o day la ho mo duong ghi du lieu nghiep vu.
   const apiKey = req.headers.get("apikey") ?? "";
   const validKeys = [INGEST_KEY, ANON_KEY, SERVICE_KEY].filter((k) => k.length > 0);
-  if (validKeys.length > 0 && !validKeys.includes(apiKey)) {
+  if (validKeys.length === 0) {
+    console.error("ingest-telemetry: chua cau hinh INGEST_API_KEY / SUPABASE_ANON_KEY -> tu choi moi request");
+    return json({ ok: false, error: "Server not configured" }, 500);
+  }
+  if (!validKeys.includes(apiKey)) {
     return json({ ok: false, error: "Unauthorized" }, 401);
   }
 

@@ -95,9 +95,9 @@ OTA qua `http://192.168.4.1/ota`.
 
 | Option | Mặc định | Ý nghĩa |
 | :--- | :--- | :--- |
-| `CAM_WIFI_SSID` / `CAM_WIFI_PASS` | `Tang2` / `oanhvinh` | STA — **phải cùng AP với ESP32-S3** để ESP-NOW cùng kênh và có IP cho OTA |
+| `CAM_WIFI_SSID` / `CAM_WIFI_PASS` | *(trống)* | STA — **phải cùng AP với ESP32-S3** để ESP-NOW cùng kênh và có IP cho OTA. **Không** điền giá trị thật vào Kconfig hay `sdkconfig.defaults` (cả hai đều được commit): đặt trong `.env` (`SPOT_WIFI_0_SSID` / `SPOT_WIFI_0_PASS`) rồi chạy `node tools/gen-firmware-secrets.mjs`, hoặc dùng `idf.py menuconfig` trên máy mình (`sdkconfig` bị `.gitignore` loại). Để trống → CAM bật SoftAP dự phòng. |
 | `CAM_WIFI_TIMEOUT_S` | 12 | Chờ STA trước khi bật SoftAP dự phòng |
-| `CAM_AP_SSID` / `CAM_AP_PASS` | `ESP32-CAM-EDGE` / `spotcam123` | SoftAP dự phòng (APSTA, vẫn giữ STA) |
+| `CAM_AP_SSID` / `CAM_AP_PASS` | `ESP32-CAM-EDGE` / *(đặt trong `.env`)* | SoftAP dự phòng (APSTA, vẫn giữ STA). Mật khẩu thật đi qua `SPOT_WIFI_AP_PASS` trong `.env`. |
 | `CAM_ESPNOW_CHANNEL` | 1 | Chỉ dùng khi không đọc được kênh radio thật |
 | `CAM_UART_FALLBACK` | y | Gửi/nhận thêm qua UART1 khi có dây |
 

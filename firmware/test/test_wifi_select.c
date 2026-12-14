@@ -55,7 +55,8 @@ static void test_pass_validation(void) {
     printf("Password hop le:\n");
     CHECK(wifi_select_pass_valid(""), "password rong (mang mo) hop le");
     CHECK(wifi_select_pass_valid(NULL), "password NULL hop le");
-    CHECK(wifi_select_pass_valid("llIlIllIIIlIll1"), "password 15 ky tu hop le");
+    /* Chuoi gia, khong phai mat khau that: chi de dem do dai. */
+    CHECK(wifi_select_pass_valid("abcdefghijklmno"), "password 15 ky tu hop le");
 
     char pass65[66];
     (void)memset(pass65, 'x', 65);

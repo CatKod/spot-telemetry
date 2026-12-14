@@ -32,6 +32,11 @@ const SUITES = [
     ],
   },
   {
+    name: 'stm32h7_servo_calibration',
+    includes: ['firmware/stm32h7/Core/Inc'],
+    sources: ['firmware/stm32h7/test/test_servo_calibration.c'],
+  },
+  {
     name: 'esp32_s3_gateway',
     includes: ['firmware/esp32-s3-gateway/main'],
     sources: [

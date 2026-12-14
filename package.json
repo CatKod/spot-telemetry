@@ -5,7 +5,7 @@
   "description": "Smart Parking System (10 slots, 4 MCUs, MQTT, Supabase, Cloudflare MCP, Web & Mobile)",
   "scripts": {
     "build": "pnpm -r --if-present build",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "node tools/typecheck.mjs",
     "lint": "pnpm -r --if-present lint",
     "test": "pnpm -r --if-present test",
     "sim:mqtt": "pnpm --filter @spot-telemetry/mqtt-simulator start",
@@ -14,13 +14,15 @@
     "web:admin": "pnpm --filter @spot-telemetry/web-admin dev",
     "mobile": "pnpm --filter @spot-telemetry/mobile start",
     "uart:mock": "python tools/uart-mock/uart_mock.py --all-pairs --scenario normal",
+    "secrets:gen": "node tools/gen-firmware-secrets.mjs",
+    "secrets:check": "node tools/check-no-secrets.mjs",
     "test:firmware": "node tools/test-firmware.mjs",
     "test:integration": "node tools/integration-flow.mjs",
     "cam:check": "node tools/cam-ota-check.mjs",
     "contracts:validate": "node tools/validate-contracts.mjs",
     "contracts:verify-sql": "node tools/contracts/verify-sql.mjs",
     "contracts:check": "pnpm contracts:validate && pnpm contracts:verify-sql",
-    "check": "pnpm typecheck && pnpm test && pnpm contracts:check && pnpm test:integration"
+    "check": "pnpm secrets:check && pnpm typecheck && pnpm test && pnpm contracts:check && pnpm test:integration"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.14",
