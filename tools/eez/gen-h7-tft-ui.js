@@ -160,6 +160,26 @@ function lab(text, o) {
     return w;
 }
 
+/*
+ * line_height THAT cua 3 font tieng Viet da sinh (ui/src/fonts/*.c).
+ *
+ * KHONG dung so cua Montserrat built-in cua LVGL. Font TTF ta sinh ra co
+ * dong cao hon vi phai chua dau mu (O-horn, A-breve...) va vi range da mo
+ * rong de co U+01A0 "Ơ" / U+01B0 "ư":
+ *
+ *   built-in Montserrat 14/16/20 -> line_height 16/19/24
+ *   font TTF tieng Viet (range 0x100-0x1FF) -> line_height 20/24/28
+ *
+ * Ba so nay DOC TRUC TIEP tu `.line_height` trong
+ * `ui/src/fonts/lv_font_montserrat_*.c`. Moi lan sinh lai font phai doc lai
+ * va sua o day — lech mot vai px la du de chu tut hoac bi cat descender.
+ *
+ * Ban cu lay `fh = 16` cho F.sm roi dat label `top = floor((32-16)/2)-2 = 6`
+ * va `height = 20`. Voi line_height that 20, day chu roi vao 6+20 = 26 trong
+ * nut cao 32 -> chu tut sat day nut. Do chinh la loi "chu Cong bi tut".
+ */
+const LINE_H = { sm: 20, md: 24, lg: 28 };
+
 function btn(text, o) {
     o = o || {};
     o.flags = FLAGS_BTN;
@@ -168,16 +188,34 @@ function btn(text, o) {
     w.groupIndex = 0;
     const bw = o.width || 100;
     const bh = o.height || 40;
-    const fh = o.font === F.lg ? 22 : (o.font === F.md ? 18 : 16);
+    const font = o.font || F.sm;
+    const lh = font === F.lg ? LINE_H.lg : (font === F.md ? LINE_H.md : LINE_H.sm);
     if (text !== null) {
+        /* Can giua doc: (bh - lh)/2, lam tron xuong; height = lh + 1 du 1px
+         * cho glyph co descender (g, y, p) khong bi cat. */
+        const top = Math.max(0, Math.floor((bh - lh) / 2));
         w.children = [
             lab(text, {
                 left: 0,
-                top: Math.max(0, Math.floor((bh - fh) / 2) - 2),
+                top: top,
                 width: bw,
-                height: fh + 4,
+                height: lh + 1,
                 clickable: false,
-                localStyles: txt(o.textColor || C.white, o.font || F.sm, "CENTER"),
+                /* pad 0: theme button mac dinh co pad, label long trong se bi
+                 * day xuong them vai px. */
+                localStyles: sd({
+                    MAIN: {
+                        DEFAULT: {
+                            text_color: o.textColor || C.white,
+                            text_font: font,
+                            text_align: "CENTER",
+                            pad_top: 0,
+                            pad_bottom: 0,
+                            pad_left: 0,
+                            pad_right: 0,
+                        },
+                    },
+                }),
             }),
         ];
     }
@@ -302,7 +340,19 @@ function buildDashboard() {
         const col = i % 5;
         const row = Math.floor(i / 5);
         const num = i < 9 ? "0" + (i + 1) : String(i + 1);
-        const demoBusy = i === 1 || i === 2 || i === 6 || i === 7;
+        /*
+         * KHONG co trang thai "demo busy" nao o day.
+         *
+         * Ban cu dat `demoBusy = i === 1 || i === 2 || i === 6 || i === 7`
+         * de xem truoc luc thiet ke. Nhung EEZ export gia tri do THANH CODE
+         * THAT: 4 o 02/03/07/08 sinh ra voi vien do + nen hong + chu "Có xe"
+         * ngay tu frame dau tien. Luc do `app.c` chua kip chay `redraw_if_changed()`
+         * nen man hinh hien "10 / 10" + ca 10 o "Trống" nhung 4 o van do —
+         * dung hien tuong lech trang thai da bao.
+         *
+         * Tat ca 10 o deu sinh ra o trang thai TRONG. Trang thai that do
+         * `app.c` gan tu mask 10 cam bien IR qua `update_slot()`.
+         */
         cells.push(
             id(
                 cont({
@@ -310,12 +360,7 @@ function buildDashboard() {
                     top: GRID_TOP + row * (CH + GAP),
                     width: CW,
                     height: CH,
-                    localStyles: box(
-                        demoBusy ? C.busyBg : C.freeBg,
-                        10,
-                        demoBusy ? C.busyBorder : C.freeBorder,
-                        2
-                    ),
+                    localStyles: box(C.freeBg, 10, C.freeBorder, 2),
                     children: [
                         lab(num, {
                             left: 0,
@@ -324,12 +369,14 @@ function buildDashboard() {
                             height: 24,
                             localStyles: txt(C.ink, F.md, "CENTER"),
                         }),
-                        lab(demoBusy ? "Có xe" : "Trống", {
+                        lab("Trống", {
                             left: 0,
                             top: 46,
                             width: CW,
-                            height: 18,
-                            localStyles: txt(demoBusy ? C.busyText : C.freeText, F.sm, "CENTER"),
+                            /* height >= line_height 19 cua font 14, neu khong
+                             * dau huyen cua "Trống" bi cat. */
+                            height: 20,
+                            localStyles: txt(C.freeText, F.sm, "CENTER"),
                         }),
                     ],
                 }),
@@ -352,7 +399,7 @@ function buildDashboard() {
                 children: [
                     lab("CHỖ TRỐNG", { left: 14, top: 10, width: 120, height: 16, localStyles: txt(C.muted, F.sm) }),
                     id(
-                        lab("6 / 10", { left: 14, top: 28, width: 120, height: 26, localStyles: txt(C.brand, F.lg) }),
+                        lab("10 / 10", { left: 14, top: 28, width: 120, height: 26, localStyles: txt(C.brand, F.lg) }),
                         "h7_free_num"
                     ),
                     id(
@@ -366,9 +413,16 @@ function buildDashboard() {
                                 id(
                                     lab("CỔNG: ĐÓNG", {
                                         left: 0,
-                                        top: 6,
+                                        /*
+                                         * height phai >= line_height cua font
+                                         * (F.sm -> 19 px, khong phai 16 nhu
+                                         * Montserrat built-in). Ban cu dat 18
+                                         * nen chan chu "Ổ/Ó" bi cat.
+                                         * top = (30 - 20) / 2 = 5.
+                                         */
+                                        top: 5,
                                         width: 122,
-                                        height: 18,
+                                        height: 20,
                                         localStyles: txt(C.brand, F.sm, "CENTER"),
                                     }),
                                     "h7_gate_lbl"
@@ -382,13 +436,34 @@ function buildDashboard() {
                             left: 14,
                             top: 62,
                             width: 268,
-                            height: 12,
+                            height: 14,
                             rangeMin: 0,
                             rangeMax: 10,
-                            value: 4,
+                            value: 0,
+                            /*
+                             * Tuong phan: ban cu dung `surfaceSoft` (#eef2f6)
+                             * cho ranh va `brand` (#0f766e) cho phan lap — tren
+                             * panel ST7796 (goc nhin hep, gamma cua module nay
+                             * khac datasheet) hai mau do gan nhu trung nhau, thanh
+                             * trong nhu mot dai xam.
+                             *
+                             * Doi: ranh `line` (#dce4ec) ro hon, lap `brandDark`
+                             * (#115e59) dam hon, them border de tach ranh khoi nen
+                             * the. Chieu cao 12 -> 14 px cho de nhin.
+                             */
                             localStyles: sd({
-                                MAIN: { DEFAULT: { bg_color: C.surfaceSoft, bg_opa: 255, radius: 6 } },
-                                INDICATOR: { DEFAULT: { bg_color: C.brand, bg_opa: 255, radius: 6 } },
+                                MAIN: {
+                                    DEFAULT: {
+                                        bg_color: C.line,
+                                        bg_opa: 255,
+                                        radius: 7,
+                                        border_width: 1,
+                                        border_color: C.brandBorder,
+                                    },
+                                },
+                                INDICATOR: {
+                                    DEFAULT: { bg_color: C.brandDark, bg_opa: 255, radius: 7 },
+                                },
                             }),
                         }),
                         "h7_occ_bar"
