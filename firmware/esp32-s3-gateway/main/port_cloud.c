@@ -40,6 +40,9 @@ typedef struct {
 
 static QueueHandle_t s_queue = NULL;
 static bool s_started = false;
+/* Buffer tinh de port_cloud_enqueue khong cap phat 1.3 KB tren stack cua main task */
+static cloud_msg_t s_enqueue_buf;
+static cloud_msg_t s_drop_buf;
 
 static void post_one(const char *body)
 {
@@ -120,16 +123,15 @@ bool port_cloud_enqueue(const char *type, const char *payload_json)
     if (!s_started || s_queue == NULL || type == NULL || payload_json == NULL) {
         return false;
     }
-    cloud_msg_t msg;
-    int n = snprintf(msg.body, sizeof(msg.body), "{\"type\":\"%s\",\"payload\":%s}", type, payload_json);
-    if (n <= 0 || (size_t)n >= sizeof(msg.body)) {
+    int n = snprintf(s_enqueue_buf.body, sizeof(s_enqueue_buf.body),
+                     "{\"type\":\"%s\",\"payload\":%s}", type, payload_json);
+    if (n <= 0 || (size_t)n >= sizeof(s_enqueue_buf.body)) {
         return false;
     }
     /* Neu queue day, bo qua ban cu nhat de luon uu tien du lieu moi nhat */
-    if (xQueueSend(s_queue, &msg, 0) != pdTRUE) {
-        cloud_msg_t dropped;
-        (void)xQueueReceive(s_queue, &dropped, 0);
-        return xQueueSend(s_queue, &msg, 0) == pdTRUE;
+    if (xQueueSend(s_queue, &s_enqueue_buf, 0) != pdTRUE) {
+        (void)xQueueReceive(s_queue, &s_drop_buf, 0);
+        return xQueueSend(s_queue, &s_enqueue_buf, 0) == pdTRUE;
     }
     return true;
 }
