@@ -1,0 +1,240 @@
+/**
+ * @file lv_port_disp.c
+ * @brief Port hien thi LVGL 9.2.2 -> ST7796U tren SPI2 qua DMA1.
+ *
+ * =====================================================================
+ *  VI SAO CHI VE LAI PHAN THAY DOI (partial refresh)
+ * =====================================================================
+ *
+ * Cach ngay tho la sau moi frame gui ca 320x480 = 153 600 byte. O 12 MHz
+ * (SPI2 hien tai) do la ~102 ms chi de day byte, chua tinh thoi gian ve.
+ * Voi UI tinh (dashboard cap nhat 1 lan/giay) thi 99% byte gui di la khong
+ * doi — lap lai dung anh cu.
+ *
+ * LVGL 9 da lam san viec tinh vung thay doi: no duyet cay widget, so sanh
+ * vung bi invalidate, va gom thanh cac hinh chu nhat khong giao nhau
+ * (`lv_display_get_invalidated_areas`). Nhiem vu cua port nay la nhan
+ * `flush_cb` cho TUNG hinh chu nhat do va chi day dung vung ay qua SPI.
+ *
+ * He qua: thay doi 1 o do (54x82 px) chi ton ~8 856 byte thay vi 153 600 —
+ * nhanh hon ~17 lan, va khong chan CPU lau.
+ *
+ * =====================================================================
+ *  RANG BUOC: draw buffer PHAI o RAM_D1
+ * =====================================================================
+ *
+ * DMA1 khong doc duoc DTCMRAM (0x20000000). Draw buffer duoc khai bao bang
+ * macro DMA_BUFFER() nen nam trong section `.dma_buffer` -> RAM_D1
+ * (0x24000000). Xem `Core/Inc/dma_buffer.h`. Dat sai => man hinh nhieu hat
+ * hoac khong ve gi, va khong co hard fault de chi ra loi.
+ *
+ * Kich thuoc buffer: 320 x 24 px RGB565 = 15 360 byte x 2 buffer (double
+ * buffer) = 30 720 byte. Chon 24 dong vi:
+ *   - du lon de DMA chay dai (giam overhead moi lan goi)
+ *   - du nho de vua RAM_D1 va de LVGL chia vung lon thanh it manh
+ */
+
+#include "lv_port_disp.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "dma_buffer.h"
+#include "main.h"
+#include "spi.h"
+#include "tft_st7796.h"
+
+/*
+ * LVGL assert/log -> UART van ban, de doc duoc bang terminal.
+ *
+ * Chi co tac dung khi LV_USE_LOG=1 (xem lv_conf.h). `main.c` da co `printf`
+ * retarget qua UART3/ST-Link VCP.
+ */
+#if LV_USE_LOG
+static void lv_log_to_uart(lv_log_level_t level, const char *buf) {
+    (void)level;
+    (void)fputs(buf, stdout);
+}
+#endif
+
+#define DISP_HOR_RES 320
+#define DISP_VER_RES 480
+
+/* 320 x 24 x 2 byte = 15 360 B. Hai buffer = 30 720 B trong RAM_D1. */
+#define DISP_BUF_LINES 24
+#define DISP_BUF_BYTES (DISP_HOR_RES * DISP_BUF_LINES * 2)
+
+/*
+ * Hai draw buffer quay vong. LVGL ve vao buffer A trong khi DMA day buffer B.
+ * Ca hai phai o RAM_D1.
+ */
+DMA_BUFFER(uint8_t, s_draw_buf_1, DISP_BUF_BYTES);
+DMA_BUFFER(uint8_t, s_draw_buf_2, DISP_BUF_BYTES);
+
+static lv_display_t *s_disp;
+static volatile bool s_dma_busy;
+
+/*
+ * Bo dem chan doan — doc bang ST-Link (xem `docs/` hoac lenh trong bao cao).
+ *
+ * Muc dich: chung minh dinh luong rang `flush_cb` CHI day vung thay doi, chu
+ * khong phai ca man hinh. Neu `flush_max_bytes` ~153 600 thi partial refresh
+ * khong hoat dong (vd LVGL dang o FULL render mode).
+ *
+ * `volatile` + khong `static const` de trinh bien dich khong toi uu mat.
+ */
+volatile uint32_t g_disp_flush_count;
+volatile uint32_t g_disp_flush_bytes_total;
+volatile uint32_t g_disp_flush_bytes_max;
+volatile uint32_t g_disp_fallback_count;
+volatile uint32_t g_disp_dma_error_count;
+
+/* Vung pixel hien tai cua LVGL (da cat theo man). */
+static int32_t s_area_x1;
+static int32_t s_area_y1;
+static int32_t s_area_x2;
+static int32_t s_area_y2;
+
+/*
+ * DMA hoan tat: nha CS va danh dau ranh, de flush_cb ke tiep biet duong gui.
+ *
+ * Duoc goi trong ngu canh interrupt nen KHONG duoc goi ham LVGL nao.
+ *
+ * Day la weak callback cua HAL (`HAL_SPI_TxCpltCallback`), khong phai
+ * `HAL_SPI_RegisterCallback` — project nay khong bat
+ * `USE_HAL_SPI_REGISTER_CALLBACKS` trong stm32h7xx_hal_conf.h, nen API dang
+ * ky dong khong ton tai. Override weak callback la cach dung o day.
+ */
+static void spi_dma_done(SPI_HandleTypeDef *hspi) {
+    if (hspi->Instance != SPI2) {
+        return;
+    }
+    HAL_GPIO_WritePin(LCD_CS_GPIO_Port, LCD_CS_Pin, GPIO_PIN_SET);
+    s_dma_busy = false;
+    lv_display_flush_ready(s_disp);
+}
+
+/* HAL goi ham nay khi DMA TX xong. */
+void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi) { spi_dma_done(hspi); }
+
+/* Loi bus/overrun: van phai nha CS va danh thuc LVGL, neu khong treo cung. */
+void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi) { spi_dma_done(hspi); }
+
+/*
+ * flush_cb — LVGL goi ham nay cho MOI vung can ve lai.
+ *
+ * `px_map` la vung pixel RGB565 (little-endian) kich thuoc
+ * (x2-x1+1) * (y2-y1+1) * 2 byte. Ta:
+ *   1. mo cua so ghi dung vung do (CASET/RASET/RAMWR, CS giu thap)
+ *   2. day pixel bang DMA
+ *   3. cho DMA xong roi moi nha CS
+ *
+ * `lv_display_flush_ready()` duoc goi trong callback DMA, KHONG phai o day —
+ * neu goi ngay thi LVGL se ghi de buffer trong khi DMA con dang doc.
+ */
+static void disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
+    (void)disp;
+
+    if (area->x2 < 0 || area->y2 < 0 || area->x1 >= DISP_HOR_RES || area->y1 >= DISP_VER_RES) {
+        lv_display_flush_ready(s_disp);
+        return;
+    }
+
+    s_area_x1 = area->x1;
+    s_area_y1 = area->y1;
+    s_area_x2 = area->x2;
+    s_area_y2 = area->y2;
+
+    /*
+     * Cho lan DMA truoc xong. Binh thuong LVGL da dam bao dieu nay qua
+     * flush_ready, nhung giu day nhu mot chan an toan: neu DMA treo (loi
+     * bus), khong duoc ghi de buffer dang duoc doc.
+     */
+    uint32_t guard = 0;
+    while (s_dma_busy) {
+        if (++guard > 2000000u) {
+            /* DMA treo: huy va nha CS de khong khoa cung bus. */
+            (void)HAL_SPI_Abort(&hspi2);
+            HAL_GPIO_WritePin(LCD_CS_GPIO_Port, LCD_CS_Pin, GPIO_PIN_SET);
+            s_dma_busy = false;
+            break;
+        }
+    }
+
+    if (!dma_buffer_is_dma_safe(px_map, (uint32_t)((area->x2 - area->x1 + 1) *
+                                                 (area->y2 - area->y1 + 1) * 2))) {
+        /*
+         * Buffer khong o RAM_D1 => DMA khong doc duoc. Day la loi cau hinh
+         * nghiem trong; ve bang polling de man hinh van dung thay vi hong
+         * hoan toan, va bao qua debugger.
+         */
+        g_disp_fallback_count++;
+        tft_blit_area((int)s_area_x1, (int)s_area_y1, (int)(s_area_x2 - s_area_x1 + 1),
+                      (int)(s_area_y2 - s_area_y1 + 1), px_map);
+        lv_display_flush_ready(s_disp);
+        return;
+    }
+
+    /* Mo cua so ghi, CS giu THAP khi ham nay tra ve. */
+    tft_begin_write_area((int)s_area_x1, (int)s_area_y1, (int)(s_area_x2 - s_area_x1 + 1),
+                         (int)(s_area_y2 - s_area_y1 + 1));
+
+    uint32_t len = (uint32_t)((area->x2 - area->x1 + 1) * (area->y2 - area->y1 + 1) * 2);
+
+    /* Do dinh luong: bao nhieu byte thuc su gui cho panel. */
+    g_disp_flush_count++;
+    g_disp_flush_bytes_total += len;
+    if (len > g_disp_flush_bytes_max) {
+        g_disp_flush_bytes_max = len;
+    }
+
+    s_dma_busy = true;
+    if (HAL_SPI_Transmit_DMA(&hspi2, px_map, (uint16_t)len) != HAL_OK) {
+        /* DMA khong khoi dong duoc: nha CS va ve bang polling. */
+        HAL_GPIO_WritePin(LCD_CS_GPIO_Port, LCD_CS_Pin, GPIO_PIN_SET);
+        s_dma_busy = false;
+        g_disp_dma_error_count++;
+        tft_blit_area((int)s_area_x1, (int)s_area_y1, (int)(s_area_x2 - s_area_x1 + 1),
+                      (int)(s_area_y2 - s_area_y1 + 1), px_map);
+        lv_display_flush_ready(s_disp);
+    }
+}
+
+/** Tick cho LVGL lay tu HAL_GetTick() — khong can timer rieng. */
+static uint32_t disp_tick(void) { return HAL_GetTick(); }
+
+void lv_port_disp_init(void) {
+    lv_init();
+
+#if LV_USE_LOG
+    lv_log_register_print_cb(lv_log_to_uart);
+#endif
+
+    lv_tick_set_cb(disp_tick);
+
+    s_disp = lv_display_create(DISP_HOR_RES, DISP_VER_RES);
+
+    /*
+     * RGB565, 2 byte/pixel. LVGL 9.2 dat render mode qua
+     * lv_display_set_color_format(); mau BGR/RGB xu ly o MADCTL cua panel
+     * (0x48 da co bit BGR) nen o day chi khai bao dinh dang bo nho.
+     */
+    lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
+
+    lv_display_set_flush_cb(s_disp, disp_flush);
+
+    /*
+     * Hai buffer, moi cai 320x24. LV_DISPLAY_RENDER_MODE_PARTIAL cho phep
+     * LVGL ve tung manh — day chinh la co che "chi ve phan thay doi".
+     */
+    lv_display_set_buffers(s_disp, s_draw_buf_1, s_draw_buf_2, DISP_BUF_BYTES,
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+
+    /*
+     * Khong can dang ky callback: `HAL_SPI_TxCpltCallback()` o dau file da la
+     * weak callback cua HAL va duoc goi tu `HAL_DMA_IRQHandler()`. Xem
+     * `DMA1_Stream0_IRQHandler()` trong `stm32h7xx_it.c`.
+     */
+}
+
+lv_display_t *lv_port_disp_get(void) { return s_disp; }

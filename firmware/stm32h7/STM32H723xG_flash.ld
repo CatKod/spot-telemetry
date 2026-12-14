@@ -191,6 +191,25 @@ SECTIONS
   PROVIDE( __data_source = LOADADDR(.data) );
   PROVIDE( __data_source_end = __tdata_source_end );
   PROVIDE( __data_source_size = __data_source_end - __data_source );
+  /*
+   * Vung dem cho DMA — PHAI nam o RAM_D1.
+   *
+   * DMA1/DMA2 tren STM32H7 khong truy cap duoc DTCMRAM (0x20000000). Moi buffer
+   * dua cho HAL_SPI_Transmit_DMA() phai o day. Xem Core/Inc/dma_buffer.h.
+   *
+   * 32 KB: du cho 2 draw buffer 320x24 px RGB565 (15 360 B) + staging cua
+   * LVGL. RAM_D1 rong 320 KB nen con rat nhieu.
+   */
+  .dma_buffer (NOLOAD) :
+  {
+    . = ALIGN(32);
+    __dma_buffer_start = .;
+    *(.dma_buffer)
+    *(.dma_buffer*)
+    . = ALIGN(32);
+    __dma_buffer_end = .;
+  } >RAM_D1
+
   /* Uninitialized data section */
   .tbss (NOLOAD) : ALIGN(4)
   {

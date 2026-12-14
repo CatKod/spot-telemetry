@@ -40,6 +40,16 @@ extern SPI_HandleTypeDef hspi2;
 
 /* USER CODE END Private defines */
 
+/*
+ * DMA cho SPI2 TX — dung cho hien thi LVGL.
+ *
+ * Khai bao o day (khong phai trong spi.c) vi `stm32h7xx_it.c` can no de goi
+ * HAL_DMA_IRQHandler trong DMA1_Stream0_IRQHandler.
+ *
+ * Buffer nguon BAT BUOC o RAM_D1 — xem Core/Inc/dma_buffer.h.
+ */
+extern DMA_HandleTypeDef hdma_spi2_tx;
+
 void MX_SPI1_Init(void);
 void MX_SPI2_Init(void);
 

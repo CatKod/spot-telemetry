@@ -61,6 +61,29 @@ int tft_draw_text(int x, int y, const char *text, uint16_t fg, uint16_t bg, uint
 /** Bat/tat den nen. */
 void tft_backlight(bool on);
 
+/* ---- API cho port LVGL (DMA) -------------------------------------------- */
+
+/**
+ * Mo cua so ghi va gui RAMWR, de CS THAP khi tra ve.
+ *
+ * Dung cho duong DMA: nguoi goi day pixel bang `HAL_SPI_Transmit_DMA()` roi
+ * nha CS trong callback DMA. Neu goi ham nay ma khong gui pixel nao, phai
+ * tu keo `LCD_CS` len, neu khong bus bi khoa.
+ *
+ * Khac `tft_fill_rect`: ham nay khong tu gui pixel, va khong tu nha CS.
+ */
+void tft_begin_write_area(int x, int y, int w, int h);
+
+/**
+ * Ve 1 vung tu buffer pixel RGB565 co san (duong POLLING, khong DMA).
+ *
+ * Day la fallback cua `lv_port_disp.c` khi DMA khong dung duoc — vi du buffer
+ * khong nam o RAM_D1. Tu mo cua so, gui pixel, va nha CS.
+ *
+ * @param pixels  Vung pixel RGB565, little-endian, w*h*2 byte.
+ */
+void tft_blit_area(int x, int y, int w, int h, const uint8_t *pixels);
+
 #ifdef __cplusplus
 }
 #endif

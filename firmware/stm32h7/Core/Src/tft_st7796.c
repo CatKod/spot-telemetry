@@ -423,3 +423,83 @@ int tft_draw_text(int x, int y, const char *text, uint16_t fg, uint16_t bg, uint
     }
     return cursor - x;
 }
+
+/* ---- API cho LVGL port (DMA) -------------------------------------------- */
+
+void tft_begin_write_area(int x, int y, int w, int h) {
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    /* Cat theo bien man — LVGL da cat, day la chan an toan thu 2. */
+    if (x < 0) {
+        w += x;
+        x = 0;
+    }
+    if (y < 0) {
+        h += y;
+        y = 0;
+    }
+    if (x + w > TFT_W) {
+        w = TFT_W - x;
+    }
+    if (y + h > TFT_H) {
+        h = TFT_H - y;
+    }
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+
+    /*
+     * CS giu THAP khi tra ve, DC da o che do data, lenh RAMWR da gui.
+     * Nguoi goi (flush_cb) gui pixel bang DMA roi moi cs_high() thong qua
+     * callback DMA.
+     */
+    set_window_open(x, y, w, h);
+}
+
+void tft_blit_area(int x, int y, int w, int h, const uint8_t *pixels) {
+    if (pixels == NULL || w <= 0 || h <= 0) {
+        return;
+    }
+
+    /* Cat theo bien man, va dich con tro pixel tuong ung. */
+    if (x < 0) {
+        pixels += (size_t)(-x) * 2u;
+        w += x;
+        x = 0;
+    }
+    if (y < 0) {
+        pixels += (size_t)(-y) * (size_t)TFT_W * 2u;
+        h += y;
+        y = 0;
+    }
+    if (x + w > TFT_W) {
+        w = TFT_W - x;
+    }
+    if (y + h > TFT_H) {
+        h = TFT_H - y;
+    }
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+
+    set_window_open(x, y, w, h);
+
+    /*
+     * Gui theo khoi 64 pixel: 128 byte tren stack.
+
+     * Duong nay la FALLBACK khi DMA khong dung duoc (buffer khong o RAM_D1,
+     * hoac HAL_SPI_Transmit_DMA tra loi). Cham hon DMA nhung van dung hinh.
+     */
+    uint32_t total = (uint32_t)w * (uint32_t)h * 2u;
+    uint32_t sent = 0;
+    while (sent < total) {
+        uint32_t chunk = total - sent;
+        if (chunk > 128u) {
+            chunk = 128u;
+        }
+        (void)HAL_SPI_Transmit(&hspi2, (uint8_t *)(pixels + sent), (uint16_t)chunk, 500u);
+        sent += chunk;
+    }
+    cs_high();
+}

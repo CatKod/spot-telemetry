@@ -20,6 +20,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "stm32h7xx_it.h"
+#include "spi.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 /* USER CODE END Includes */
@@ -212,6 +213,36 @@ void USART1_IRQHandler(void)
   /* USER CODE END USART1_IRQn 1 */
 }
 
+/**
+  * @brief This function handles SPI2 global interrupt.
+  *
+  * BAT BUOC khi dung HAL_SPI_Transmit_DMA() o che do DMA_NORMAL: trong mode
+  * do, `SPI_DMATransmitCplt()` khong goi thang HAL_SPI_TxCpltCallback() ma chi
+  * bat ngat EOT; `SPI_IRQHandler()` moi la noi goi callback sau khi doi
+  * TXP/TXC.
+  *
+  * Neu thieu: DMA xong nhung callback khong chay -> LVGL treo o
+  * `wait_for_flushing()`. Xem ghi chu day du trong `Core/Src/spi.c`.
+  */
+void SPI2_IRQHandler(void)
+{
+  HAL_SPI_IRQHandler(&hspi2);
+}
+
 /* USER CODE BEGIN 1 */
+
+/**
+  * @brief This function handles DMA1 stream0 global interrupt (SPI2 TX).
+  *
+  * Do LVGL port dang ky (`Core/Src/lv_port_disp.c`): ban ra pixel man hinh
+  * cho ST7796. DMA1 Stream 0 duoc chon trong `Core/Src/spi.c`.
+  *
+  * Khong co handler nay thi DMA chay xong se khong bao gio goi callback ->
+  * `s_dma_busy` giu true vinh vien -> flush_cb ke tiep treo o vong guard.
+  */
+void DMA1_Stream0_IRQHandler(void)
+{
+  HAL_DMA_IRQHandler(&hdma_spi2_tx);
+}
 
 /* USER CODE END 1 */

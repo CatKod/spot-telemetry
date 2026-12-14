@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "main.h"
+#include "lv_port_disp.h"
 #include "parking_core.h"
 #include "rc522.h"
 #include "servo.h"
@@ -26,6 +27,7 @@
 #include "tft_st7796.h"
 #include "uart_link.h"
 #include "uart_ndjson.h"
+#include "ui.h"
 
 /* ---- Chu ky ------------------------------------------------------------- */
 #define TICK_SLOT_MS      100u
@@ -67,75 +69,123 @@ static char s_tx_line[UART_NDJSON_MAX_LINE];
 /* ---- Man hinh ----------------------------------------------------------- */
 
 /*
- * Bo cuc 320x480:
- *   y  0.. 40  tieu de + so o trong
- *   y 44..524  10 o, luoi 2 cot x 5 hang, moi o 148x88
- *   y 528..     trang thai chan + RFID
+ * Giao dien: EEZ Studio, xem `firmware/stm32h7/ui/design.eez-project`.
+ *
+ * Toan bo bo cuc (header, KPI, luoi 10 o, the thong bao) nam trong
+ * `ui/src/ui/screens.c` do EEZ sinh ra. File nay CHI cap nhat du lieu vao
+ * widget — khong tu ve pixel nao.
+ *
+ * Ten widget lay tu `screens.h` (struct `objects`): h7_free_num, h7_occ_bar,
+ * h7_gate_lbl, h7_slot_1..10, h7_msg_title, h7_msg_plate, h7_msg_hint.
+ *
+ * Ve lai: LVGL 9 chi invalidate vung widget thay doi, nen dat 1 o chi day
+ * dung vung o do qua DMA — xem `Core/Src/lv_port_disp.c`.
  */
-#define TILE_W 148
-#define TILE_H 88
-#define TILE_GAP_X 8
-#define TILE_GAP_Y 8
-#define GRID_X 8
-#define GRID_Y 48
 
-static void draw_header(int free_count, bool full) {
-    tft_fill_rect(0, 0, TFT_W, 44, TFT_DBLUE);
-    tft_draw_text(8, 6, "SPOT TELEMETRY", TFT_WHITE, TFT_DBLUE, 2);
+/* Mau chu cua o do, lay theo design token cua EEZ (Light Theme). */
+#define COL_FREE_TEXT 0x065F46u /* C.freeText  #065f46 */
+#define COL_BUSY_TEXT 0x991B1Bu /* C.busyText  #991b1b */
 
-    char buf[32];
-    (void)snprintf(buf, sizeof(buf), "FREE %d/10", free_count);
-    tft_draw_text(176, 6, buf, full ? TFT_RED : TFT_GREEN, TFT_DBLUE, 2);
+static lv_obj_t *slot_objs[PARKING_SLOT_COUNT] = {
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+};
+static bool s_slot_objs_ready;
+
+/*
+ * Lay con label trong 1 o do.
+ *
+ * `h7_slot_N` la container co 2 con: label so (index 0) va label trang thai
+ * (index 1) — xem `buildDashboard()` trong tools/eez/gen-h7-tft-ui.js.
+ */
+static lv_obj_t *slot_state_label(int index) {
+    if (index < 0 || index >= PARKING_SLOT_COUNT || slot_objs[index] == NULL) {
+        return NULL;
+    }
+    return lv_obj_get_child(slot_objs[index], 1);
 }
 
-static void draw_slot(int index, bool occupied) {
-    int col = index % 2;
-    int row = index / 2;
-    int x = GRID_X + col * (TILE_W + TILE_GAP_X);
-    int y = GRID_Y + row * (TILE_H + TILE_GAP_Y);
-
-    uint16_t fill = occupied ? TFT_RED : TFT_GREEN;
-    tft_fill_rect(x, y, TILE_W, TILE_H, fill);
-    tft_draw_rect(x, y, TILE_W, TILE_H, TFT_WHITE);
-
-    char label[12];
-    (void)snprintf(label, sizeof(label), "%d", index + 1);
-    tft_draw_text(x + 8, y + 8, label, TFT_WHITE, fill, 3);
-
-    const char *text = occupied ? "FULL" : "FREE";
-    tft_draw_text(x + 8, y + 56, text, TFT_WHITE, fill, 2);
+static void slot_objs_init(void) {
+    slot_objs[0] = objects.h7_slot_1;
+    slot_objs[1] = objects.h7_slot_2;
+    slot_objs[2] = objects.h7_slot_3;
+    slot_objs[3] = objects.h7_slot_4;
+    slot_objs[4] = objects.h7_slot_5;
+    slot_objs[5] = objects.h7_slot_6;
+    slot_objs[6] = objects.h7_slot_7;
+    slot_objs[7] = objects.h7_slot_8;
+    slot_objs[8] = objects.h7_slot_9;
+    slot_objs[9] = objects.h7_slot_10;
+    s_slot_objs_ready = true;
 }
 
-static void draw_status(void) {
-    int y = GRID_Y + 5 * (TILE_H + TILE_GAP_Y) + 4;
+/* Cap nhat o do `index` (0-based) sang trang thai `occupied`. */
+static void update_slot(int index, bool occupied) {
+    lv_obj_t *label = slot_state_label(index);
+    if (label == NULL) {
+        return;
+    }
+    lv_label_set_text_static(label, occupied ? "Co xe" : "Trong");
+    lv_obj_set_style_text_color(label, lv_color_hex(occupied ? COL_BUSY_TEXT : COL_FREE_TEXT), 0);
+}
 
-    tft_fill_rect(0, y, TFT_W, TFT_H - y, TFT_BLACK);
+static void update_gate_badge(void) {
+    if (objects.h7_gate_lbl == NULL) {
+        return;
+    }
+    lv_label_set_text_static(objects.h7_gate_lbl, s_servo_open ? "CONG: MO" : "CONG: DONG");
+}
 
-    tft_draw_text(8, y, s_servo_open ? "GATE: OPEN" : "GATE: CLOSED", TFT_WHITE, TFT_BLACK,
-                  2);
-    y += 24;
+static void update_free_count(void) {
+    if (objects.h7_free_num == NULL) {
+        return;
+    }
+    int free_count = parking_free_count(&s_state);
+    lv_label_set_text_fmt(objects.h7_free_num, "%d / 10", free_count);
+    if (objects.h7_occ_bar != NULL) {
+        lv_bar_set_value(objects.h7_occ_bar, PARKING_SLOT_COUNT - free_count, LV_ANIM_OFF);
+    }
+}
 
+static void update_msg_strip(void) {
+    if (objects.h7_msg_plate == NULL) {
+        return;
+    }
     if (s_rfid_ready && s_rfid_uid[0] != '\0') {
-        char buf[32];
-        (void)snprintf(buf, sizeof(buf), "RFID: %s", s_rfid_uid);
-        tft_draw_text(8, y, buf, TFT_CYAN, TFT_BLACK, 1);
-    } else {
-        tft_draw_text(8, y, "RFID: --", TFT_GREY, TFT_BLACK, 1);
+        lv_label_set_text_fmt(objects.h7_msg_plate, "THE %s", s_rfid_uid);
+        if (objects.h7_msg_hint != NULL) {
+            lv_label_set_text_static(objects.h7_msg_hint, "Da quet the RFID");
+        }
     }
 }
 
+/*
+ * Dong bo widget voi `s_state`.
+ *
+ * Chi ghi vao widget nao THUC SU doi — LVGL se chi invalidate dung vung do,
+ * va `flush_cb` chi day dung so byte ay qua DMA. Day la co che "chi ve diem
+ * anh thay doi" o muc ung dung; LVGL lo phan con lai (gom vung, cat theo
+ * man, ghep thanh hinh chu nhat).
+ */
 static void redraw_if_changed(void) {
-    if (!s_drawn_init || !parking_equal(&s_state, &s_drawn)) {
-        int free_count = parking_free_count(&s_state);
-        bool full = parking_is_full(&s_state);
-        draw_header(free_count, full);
-        for (int i = 0; i < PARKING_SLOT_COUNT; i++) {
-            draw_slot(i, s_state.occupied[i]);
-        }
-        s_drawn = s_state;
-        s_drawn_init = true;
-        draw_status();
+    if (!s_slot_objs_ready) {
+        return;
     }
+
+    bool changed = !s_drawn_init || !parking_equal(&s_state, &s_drawn);
+    if (!changed) {
+        return;
+    }
+
+    for (int i = 0; i < PARKING_SLOT_COUNT; i++) {
+        if (!s_drawn_init || s_state.occupied[i] != s_drawn.occupied[i]) {
+            update_slot(i, s_state.occupied[i]);
+        }
+    }
+    update_free_count();
+    update_gate_badge();
+
+    s_drawn = s_state;
+    s_drawn_init = true;
 }
 
 /* ---- Gui frame ---------------------------------------------------------- */
@@ -183,11 +233,15 @@ static void handle_frame(const ndjson_frame_t *frame) {
             } else {
                 /* HOLD: giu nguyen trang thai. */
             }
-            if (frame->tft_msg[0] != '\0') {
-                int y = GRID_Y + 5 * (TILE_H + TILE_GAP_Y) + 4 + 72;
-                tft_fill_rect(0, y, TFT_W, 24, TFT_BLACK);
-                tft_draw_text(8, y, frame->tft_msg, TFT_ORANGE, TFT_BLACK, 2);
+            if (frame->tft_msg[0] != '\0' && objects.h7_msg_hint != NULL) {
+                /*
+                 * S3 gui thong bao ngan (vd "WELCOME 30F-46564"). Truoc day
+                 * code ve truc tiep bang tft_draw_text() o toa do cung; nay
+                 * dua vao label cua EEZ de LVGL chi invalidate vung do.
+                 */
+                lv_label_set_text(objects.h7_msg_hint, frame->tft_msg);
             }
+            update_gate_badge();
             break;
         }
         case NDJSON_HEARTBEAT_ACK:
@@ -220,9 +274,20 @@ void app_init(void) {
      */
     s_rfid_ready = rc522_init();
 
+    /*
+     * Thu tu bat buoc:
+     *   1. tft_init()        — reset + init sequence panel, bat den nen
+     *   2. lv_port_disp_init() — lv_init(), tao display, dang ky flush_cb DMA
+     *   3. ui_init()         — create_screens() + loadScreen(SCREEN_ID_DASHBOARD)
+     *
+     * `lv_port_disp_init()` phai sau `tft_init()` vi flush_cb cua LVGL se gui
+     * pixel ngay khi screen dau tien duoc load.
+     */
     (void)tft_init();
-    tft_fill(TFT_BLACK);
-    tft_draw_text(8, 8, "BOOTING...", TFT_WHITE, TFT_BLACK, 2);
+    lv_port_disp_init();
+    ui_init();
+
+    slot_objs_init();
 
     /* Quet lan dau de man hinh co du lieu truoc khi vong lap chay. */
     slot_io_read(&s_state);
@@ -235,10 +300,19 @@ void app_run(void) {
     for (;;) {
         uint32_t now = HAL_GetTick();
 
+        /*
+         * --- LVGL: xu ly timer + flush vung invalidated ---
+         *
+         * `lv_timer_handler()` tra ve so ms toi lan timer ke tiep; goi moi
+         * vong lap la duoc (no khong busy-wait). Day la noi LVGL gom cac
+         * vung thay doi va goi `flush_cb` -> DMA chi day phan can thiet.
+         */
+        (void)lv_timer_handler();
+
         /* --- 10 ms: servo + uart --- */
         if (servo_tick()) {
             s_servo_open = false;
-            draw_status();
+            update_gate_badge();
         }
         uart_link_tx_pump();
 
@@ -280,7 +354,8 @@ void app_run(void) {
                      * o day chi bao "co the vua quet" voi huong tam thoi.
                      */
                     send_rfid(s_rfid_uid, "IN");
-                    draw_status();
+                    update_msg_strip();
+                    update_gate_badge();
 
                     /*
                      * Cho the roi khoi vung tu truong truoc khi doc lai, neu

@@ -26,10 +26,19 @@ extern "C" {
 
 /**
  * 1 = cam bien keo xuong thap khi co xe.
- * Doi thanh 0 neu bo cam bien cua ban xuat muc cao khi co vat can.
+ * 0 = cam bien keo len cao khi co xe.
+ *
+ * Do thuc te tren bo do line dang dung (2026-12-14): muc THAP = o TRONG,
+ * muc CAO = CO XE. Bang chung doc bang ST-Link khi 2 o co xe, 8 o trong:
+ *   GPIOG->IDR = 0x00005000 -> PG14(o1)=1, PG12(o2)=1, con lai 0
+ *   GPIOD->IDR = 0x00000700 -> PD7(o4)=0, PD5(o5)=0, PD6(o10)=0
+ * Hai o co xe la muc CAO, tam o trong la muc THAP. Vi vay phai de 0.
+ *
+ * Truoc day dat 1 khien 8 o trong bao FULL va 2 o co xe bao FREE — dung
+ * trieu chung "nguoc".
  */
 #ifndef SLOT_IO_ACTIVE_LOW
-#define SLOT_IO_ACTIVE_LOW 1
+#define SLOT_IO_ACTIVE_LOW 0
 #endif
 
 /** Doc trang thai 10 cam bien va ghi vao `state`. */

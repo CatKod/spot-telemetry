@@ -26,6 +26,7 @@
 
 SPI_HandleTypeDef hspi1;
 SPI_HandleTypeDef hspi2;
+DMA_HandleTypeDef hdma_spi2_tx;
 
 /* SPI1 init function */
 void MX_SPI1_Init(void)
@@ -184,6 +185,54 @@ void HAL_SPI_MspInit(SPI_HandleTypeDef* spiHandle)
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* USER CODE BEGIN SPI2_MspInit 1 */
+    /*
+     * DMA cho SPI2 TX — chi duong TX, khong can RX (panel khong tra du lieu
+     * ma ta dung; MISO chi dung de do ID va luon tra 0xFF tren module nay).
+     *
+     * DMA1 Stream 0 / Channel 0, request 40 = DMA_REQUEST_SPI2_TX (DMAMUX1).
+     * Thu tu uu tien: SPI2 TX = 0 (cao nhat) de khong bi ngat khac chen.
+     *
+     * RAM_D1: DMA1 khong truy cap duoc DTCMRAM, xem Core/Inc/dma_buffer.h.
+     */
+    __HAL_RCC_DMA1_CLK_ENABLE();
+
+    hdma_spi2_tx.Instance = DMA1_Stream0;
+    hdma_spi2_tx.Init.Request = DMA_REQUEST_SPI2_TX;
+    hdma_spi2_tx.Init.Direction = DMA_MEMORY_TO_PERIPH;
+    hdma_spi2_tx.Init.PeriphInc = DMA_PINC_DISABLE;
+    hdma_spi2_tx.Init.MemInc = DMA_MINC_ENABLE;
+    hdma_spi2_tx.Init.PeriphDataAlignment = DMA_PDATAALIGN_BYTE;
+    hdma_spi2_tx.Init.MemDataAlignment = DMA_MDATAALIGN_BYTE;
+    hdma_spi2_tx.Init.Mode = DMA_NORMAL;
+    hdma_spi2_tx.Init.Priority = DMA_PRIORITY_HIGH;
+    hdma_spi2_tx.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&hdma_spi2_tx) != HAL_OK)
+    {
+      Error_Handler();
+    }
+
+    __HAL_LINKDMA(spiHandle, hdmatx, hdma_spi2_tx);
+
+    /* SPI2 TX = 0: uu tien cao nhat, de DMA hien thi khong bi treo. */
+    HAL_NVIC_SetPriority(DMA1_Stream0_IRQn, 0, 0);
+    HAL_NVIC_EnableIRQ(DMA1_Stream0_IRQn);
+
+    /*
+     * SPI2 IRQ — BAT BUOC khi dung HAL_SPI_Transmit_DMA() o che do DMA_NORMAL.
+     *
+     * `SPI_DMATransmitCplt()` trong stm32h7xx_hal_spi.c KHONG goi
+     * HAL_SPI_TxCpltCallback() ngay khi DMA xong. O che do NORMAL no chi bat
+     * ngat EOT (`__HAL_SPI_ENABLE_IT(hspi, SPI_IT_EOT)`) roi de
+     * `SPI_IRQHandler()` goi `SPI_EndRxTxTransaction()` va tu do moi goi
+     * callback.
+     *
+     * Thieu dong nay: DMA chay xong (NDTR=0, TCIF=1) nhung callback khong bao
+     * gio chay -> `s_dma_busy` giu true -> `lv_display_flush_ready()` khong
+     * duoc goi -> LVGL treo vinh vien o `wait_for_flushing()` (lv_refr.c:1231).
+     * Trieu chung: man hinh dung o frame dau, khong co hard fault.
+     */
+    HAL_NVIC_SetPriority(SPI2_IRQn, 1, 0);
+    HAL_NVIC_EnableIRQ(SPI2_IRQn);
 
   /* USER CODE END SPI2_MspInit 1 */
   }
