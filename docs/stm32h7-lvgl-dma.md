@@ -144,14 +144,92 @@ không phải `0x20`.
 `lv_port_disp.c` đăng ký `lv_log_register_print_cb()` in qua `stdout` (đã
 retarget). Nhớ **tắt lại** khi release — mỗi dòng log tốn vài ms.
 
-## 6. Chỉ mục file
+## 6. Lỗi byte order RGB565 — nguyên nhân "sai màu" và trông như "vỡ hình"
+
+Đây là lỗi đã xảy ra thật trên board, chẩn đoán bằng cách so màu thiết kế với
+màu hiện trên ảnh chụp màn hình.
+
+**Triệu chứng:** ô "Có xe" màu đỏ `#ef4444` hiện thành **xanh navy**; viền ô
+trống xanh lá `#10b981` hiện **hồng cánh sen**; nền ô trống `#ecfdf5` hiện
+**vàng kem**. Toàn màn hình trông như bị nhiễu hoặc vỡ.
+
+**Nguyên nhân:** LVGL lưu RGB565 little-endian (`{lo, hi}`), ST7796 ở
+`COLMOD=0x55` nhận **byte cao trước**. Mỗi pixel bị đảo kênh.
+
+Bảng tính tay đã dùng để xác nhận (ba màu khớp tuyệt đối với ảnh thật):
+
+| Thiết kế | RGB565 | Nếu swap | Hiện ra |
+|---|---|---|---|
+| `#ef4444` đỏ "Có xe" | `0xEA28` | `0x28EA` | `rgb(40,28,80)` xanh navy |
+| `#10b981` viền xanh lá | `0x15D0` | `0xD015` | `rgb(208,0,168)` hồng |
+| `#ecfdf5` nền ô trống | `0xEFFE` | `0xFEAF` | `rgb(248,220,120)` kem |
+
+**Chẩn đoán phân biệt:** swap *đồng đều toàn màn* nghĩa là mọi byte đến đủ,
+chỉ sai thứ tự → timing SPI tốt, không mất byte, không phải lỗi DMA. Nếu mất
+byte thì màu sẽ *không đoán trước được*, không khớp bảng trên.
+
+**Sửa:** `swap_rgb565_bytes()` trong `lv_port_disp.c`, gọi **trước cả hai
+đường gửi** (DMA và fallback polling). Đặt trước nhánh fallback là cố ý — đặt
+sau thì đường dự phòng vẫn sai màu.
+
+LVGL 9.2.2 **không có** `LV_COLOR_FORMAT_RGB565_SWAPPED` (chỉ có `RGB565 =
+0x12` trong `lv_color.h`), nên không thể khai báo qua API; phải swap tay.
+
+## 7. Font tiếng Việt có dấu
+
+Font Montserrat built-in của LVGL được compile với `-r 0x20-0x7F` (**ASCII
+only**) nên không có `ổ`, `Đ`, `ệ` — hiện ô vuông. File TTF gốc thì **có đủ**
+(kiểm tra bằng đọc bảng `cmap` format 4: `U+1ED5`, `U+1EB5`, `U+1EC7`,
+`U+0110` đều có), chỉ là range lúc compile thiếu.
+
+**Cách làm:** sinh lại 3 font bằng `lv_font_conv`, **giữ nguyên tên symbol**
+`lv_font_montserrat_14/16/20` để `screens.c` do EEZ sinh không phải sửa:
+
+```
+D:\Temp\lvfontgen\gen-fonts.cmd
+```
+
+Script nằm ngoài repo vì cần `lv_font_conv` (cài ở `D:\Temp\lvfontgen`).
+Range: `0x20-0x7F,0xA0-0xFF,0x100-0x17F,0x1EA0-0x1EF9,0x2022,0x2192` →
+411 glyph, FLASH +62 KB.
+
+`CMakeLists.txt` loại **chỉ các file glyph** built-in
+(`lv_font_montserrat_`, `lv_font_simsun_`, `lv_font_unscii_`,
+`lv_font_source_han_sans_`) và giữ `lv_font.c` / `lv_font_fmt_txt.c` /
+`lv_binfont_loader.c` — đó là engine font, thiếu sẽ lỗi link.
+
+Output của `lv_font_conv` include `"lvgl/lvgl.h"` nhưng include path của
+project là `third_party/lvgl`, nên phải đổi thành `#include "lvgl.h"`.
+
+## 8. Xuất UI từ `.eez-project` ra C
+
+`tools/eez/gen-h7-tft-ui.js` chỉ sinh **file thiết kế**
+(`design.eez-project`), không sinh C. Bản `ui/src/ui/*.c` được **EEZ Studio
+CLI** export:
+
+```powershell
+& "C:\Users\kimvi\AppData\Local\Programs\eezstudio\EEZ Studio.exe" --build-project <path>.eez-project
+```
+
+Hoặc qua MCP `eez-studio` (`D:/GitHub/eez-studio-mcp`, bridge
+`127.0.0.1:17620`) — cần import extension
+`eez-studio-mcp-extension-0.2.0.eez-extension` vào EEZ Studio trước, và bridge
+phải đang listen.
+
+**Quan trọng:** sửa text trong `screens.c` bằng tay là sai hướng — lần export
+sau sẽ ghi đè. Nguồn đúng là `tools/eez/gen-h7-tft-ui.js` (sinh
+`.eez-project`) rồi export lại.
+
+## 9. Chỉ mục file
 
 | File | Vai trò |
 |---|---|
 | `firmware/stm32h7/lv_conf.h` | cấu hình LVGL, `LV_MEM_SIZE` 64 KB |
 | `Core/Inc/dma_buffer.h` | `DMA_BUFFER()` macro + `dma_buffer_is_dma_safe()` |
-| `Core/Src/lv_port_disp.c` | `flush_cb`, 2 draw buffer RAM_D1, bộ đếm chẩn đoán |
+| `Core/Src/lv_port_disp.c` | `flush_cb`, `swap_rgb565_bytes()`, 2 draw buffer RAM_D1, bộ đếm chẩn đoán |
 | `STM32H723xG_flash.ld` | section `.dma_buffer` → `RAM_D1` |
 | `Core/Src/spi.c` | DMA1_Stream0 + NVIC cho DMA và SPI2 |
 | `Core/Src/stm32h7xx_it.c` | `DMA1_Stream0_IRQHandler`, `SPI2_IRQHandler` |
-| `ui/src/ui/screens.c` | widget tree do EEZ sinh (không sửa tay) |
+| `tools/eez/gen-h7-tft-ui.js` | sinh `design.eez-project` (nguồn text + layout) |
+| `ui/src/fonts/lv_font_montserrat_*.c` | font tiếng Việt, tên symbol như built-in |
+| `ui/src/ui/screens.c` | widget tree do EEZ export (không sửa tay) |

@@ -43,6 +43,23 @@ const C = {
     line: "#dce4ec",
 };
 
+/*
+ * Font tieng Viet co dau — GIU NGUYEN TEN `MONTSERRAT_*`.
+ *
+ * Font Montserrat built-in cua LVGL duoc compile voi `-r 0x20-0x7F` (ASCII
+ * only) nen KHONG co dau. File TTF goc thi CO (da kiem tra bang doc bang
+ * cmap: U+1ED5 o, U+1EB5 a, U+1EC7 e, U+0110 D deu co) — chi la range luc
+ * compile thieu.
+ *
+ * `firmware/stm32h7/ui/src/fonts/lv_font_montserrat_{14,16,20}.c` duoc sinh
+ * boi `D:\Temp\lvfontgen\gen-fonts.cmd` voi range tron tieng Viet, va DINH
+ * NGHIA DUNG TEN SYMBOL `lv_font_montserrat_XX`. CMakeLists loai cac file
+ * glyph built-in cua LVGL va them 3 file nay vao build.
+ *
+ * Vi sao giu ten: `screens.c` (output EEZ) tham chieu truc tiep
+ * `&lv_font_montserrat_16`. Doi ten font o day se lam lech voi screens.c
+ * moi lan EEZ export lai.
+ */
 const F = {
     sm: "MONTSERRAT_14",
     md: "MONTSERRAT_16",
@@ -307,7 +324,7 @@ function buildDashboard() {
                             height: 24,
                             localStyles: txt(C.ink, F.md, "CENTER"),
                         }),
-                        lab(demoBusy ? "Co xe" : "Trong", {
+                        lab(demoBusy ? "Có xe" : "Trống", {
                             left: 0,
                             top: 46,
                             width: CW,
@@ -324,7 +341,7 @@ function buildDashboard() {
     return page(
         "dashboard",
         [
-            topHeader("h7_title", "SPOT TELEMETRY", "h7_sub", "S3: ONLINE | 10 O", "Cong", "btn_gate_view"),
+            topHeader("h7_title", "SPOT TELEMETRY", "h7_sub", "S3: ONLINE | 10 Ổ", "Cổng", "btn_gate_view"),
             /* The KPI cho trong + trang thai cong + thanh lap day */
             cont({
                 left: 12,
@@ -333,7 +350,7 @@ function buildDashboard() {
                 height: 86,
                 localStyles: box(C.surface, 12, C.line, 1),
                 children: [
-                    lab("CHO TRONG", { left: 14, top: 10, width: 120, height: 16, localStyles: txt(C.muted, F.sm) }),
+                    lab("CHỖ TRỐNG", { left: 14, top: 10, width: 120, height: 16, localStyles: txt(C.muted, F.sm) }),
                     id(
                         lab("6 / 10", { left: 14, top: 28, width: 120, height: 26, localStyles: txt(C.brand, F.lg) }),
                         "h7_free_num"
@@ -347,7 +364,7 @@ function buildDashboard() {
                             localStyles: box(C.brandSoft, 15, C.brandBorder, 1),
                             children: [
                                 id(
-                                    lab("CONG: DONG", {
+                                    lab("CỔNG: ĐÓNG", {
                                         left: 0,
                                         top: 6,
                                         width: 122,
@@ -379,11 +396,11 @@ function buildDashboard() {
                 ],
             }),
             /* Tieu de luoi + chu thich mau */
-            lab("SO DO 10 O DO", { left: 12, top: 164, width: 140, height: 16, localStyles: txt(C.muted, F.sm) }),
+            lab("SƠ ĐỒ 10 Ổ ĐỖ", { left: 12, top: 164, width: 140, height: 16, localStyles: txt(C.muted, F.sm) }),
             cont({ left: 180, top: 167, width: 10, height: 10, localStyles: box(C.freeBorder, 5) }),
-            lab("Trong", { left: 194, top: 164, width: 48, height: 16, localStyles: txt(C.freeText, F.sm) }),
+            lab("Trống", { left: 194, top: 164, width: 48, height: 16, localStyles: txt(C.freeText, F.sm) }),
             cont({ left: 248, top: 167, width: 10, height: 10, localStyles: box(C.busyBorder, 5) }),
-            lab("Co xe", { left: 262, top: 164, width: 50, height: 16, localStyles: txt(C.busyText, F.sm) }),
+            lab("Có xe", { left: 262, top: 164, width: 50, height: 16, localStyles: txt(C.busyText, F.sm) }),
         ]
             .concat(cells)
             .concat([
@@ -400,7 +417,7 @@ function buildDashboard() {
                             "h7_msg_strip"
                         ),
                         id(
-                            lab("CONG RA/VAO - SAN SANG", {
+                            lab("CỔNG RA/VÀO - SẴN SÀNG", {
                                 left: 26,
                                 top: 12,
                                 width: 256,
@@ -420,7 +437,7 @@ function buildDashboard() {
                             "h7_msg_plate"
                         ),
                         id(
-                            lab("Quet the RFID de vao/ra bai", {
+                            lab("Quét thẻ RFID để vào/ra bãi", {
                                 left: 26,
                                 top: 68,
                                 width: 256,
@@ -465,7 +482,7 @@ function buildGateDetail() {
     return page(
         "gate_detail",
         [
-            topHeader("h7_det_title", "CHI TIET CONG", "h7_det_sub", "STM32H7 + RC522", "Quay lai", "btn_back_dash"),
+            topHeader("h7_det_title", "CHI TIẾT CỔNG", "h7_det_sub", "STM32H7 + RC522", "Quay lại", "btn_back_dash"),
             /* Hero card bien so & ket qua OCR */
             id(
                 cont({
@@ -476,7 +493,7 @@ function buildGateDetail() {
                     localStyles: box(C.freeBg, 14, C.freeBorder, 2),
                     children: [
                         id(
-                            lab("XAC THUC HOP LE", {
+                            lab("XÁC THỰC HỢP LỆ", {
                                 left: 12,
                                 top: 14,
                                 width: 272,
@@ -496,7 +513,7 @@ function buildGateDetail() {
                             "h7_detail_plate"
                         ),
                         id(
-                            lab("OCR: 99.6%  |  Flash: Khong", {
+                            lab("OCR: 99.6%  |  Flash: Không", {
                                 left: 12,
                                 top: 78,
                                 width: 272,
@@ -509,12 +526,12 @@ function buildGateDetail() {
                 }),
                 "h7_detail_banner"
             ),
-            infoRow(196, "Ma the RFID", "A1B2C3D4", "h7_detail_rfid"),
-            infoRow(254, "Servo thanh chan", "DONG (0 deg)", "h7_detail_servo"),
-            infoRow(312, "Huong di chuyen", "XE VAO (IN)", "h7_detail_dir"),
+            infoRow(196, "Mã thẻ RFID", "A1B2C3D4", "h7_detail_rfid"),
+            infoRow(254, "Servo thanh chắn", "ĐÓNG (0 độ)", "h7_detail_servo"),
+            infoRow(312, "Hướng di chuyển", "XE VÀO (IN)", "h7_detail_dir"),
             /* Nut dieu khien cam ung CTP lon o day man */
             id(
-                btn("MO CONG", {
+                btn("MỞ CỔNG", {
                     left: 12,
                     top: 394,
                     width: 142,
@@ -537,7 +554,7 @@ function buildGateDetail() {
                 "btn_open_servo"
             ),
             id(
-                btn("DONG CONG", {
+                btn("ĐÓNG CỔNG", {
                     left: 166,
                     top: 394,
                     width: 142,

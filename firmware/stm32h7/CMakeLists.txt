@@ -80,6 +80,15 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 #                     lv_bin_decoder_init`.
 #   libs/*          — freetype, rlottie, ffmpeg, thorvg, lodepng... (khong co
 #                     tren MCU). Loai tung thu muc cu the, KHONG loai ca /libs/.
+#   font/lv_font_montserrat_*.c
+#                   — LOAI cac file GLYPH built-in (montserrat, simsun, unscii,
+#                     source_han_sans). Giu lai `lv_font.c`,
+#                     `lv_font_fmt_txt.c`, `lv_binfont_loader.c` vi do la loi
+#                     engine font, thieu chung se loi link.
+#                     Font built-in duoc compile voi `-r 0x20-0x7F` (ASCII
+#                     only) nen KHONG hien duoc "Cổng", "CHỖ TRỐNG",
+#                     "Quét thẻ" — no ve o vuong hoac bo qua ky tu.
+#                     Thay bang font tu sinh co dau tieng Viet (xem ben duoi).
 #
 # Cac file nay van #include header cua widget ma ta da tat trong lv_conf.h, nen
 # phai loai o muc CMake thi build moi qua (LVGL khong cho loai bang macro).
@@ -105,11 +114,25 @@ set(LVGL_EXCLUDED_DIRS
     "/libs/tiny_ttf/"
     "/others/vg_lite_tvg/"
 )
+# Chi loai file GLYPH, giu engine font (`lv_font.c`, `lv_font_fmt_txt.c`,
+# `lv_binfont_loader.c`) — thieu engine se loi link.
+set(LVGL_EXCLUDED_FILES
+    "/src/font/lv_font_montserrat_"
+    "/src/font/lv_font_simsun_"
+    "/src/font/lv_font_unscii_"
+    "/src/font/lv_font_source_han_sans_"
+)
+
 foreach(lvgl_src ${LVGL_ALL_SOURCES})
     string(REPLACE "\\" "/" lvgl_src_unix "${lvgl_src}")
     set(lvgl_skip FALSE)
     foreach(lvgl_dir ${LVGL_EXCLUDED_DIRS})
         if(lvgl_src_unix MATCHES "${lvgl_dir}")
+            set(lvgl_skip TRUE)
+        endif()
+    endforeach()
+    foreach(lvgl_file ${LVGL_EXCLUDED_FILES})
+        if(lvgl_src_unix MATCHES "${lvgl_file}")
             set(lvgl_skip TRUE)
         endif()
     endforeach()
@@ -141,6 +164,29 @@ if(EXISTS ${EEZ_UI_DIR}/ui.c)
     target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${EEZ_UI_DIR})
 else()
     message(WARNING "EEZ UI chua duoc build: ${EEZ_UI_DIR}/ui.c khong ton tai")
+endif()
+
+#
+# Font tieng Viet co dau — thay cho font built-in cua LVGL.
+#
+# `third_party/lvgl/src/font/` da bi loai khoi build (xem LVGL_EXCLUDED_DIRS).
+# Ba file o `ui/src/fonts/` dinh nghia dung ten symbol `lv_font_montserrat_14`
+# / `_16` / `_20` nen code EEZ sinh ra dung duoc khong sua gi.
+#
+# Sinh lai: D:\Temp\lvfontgen\gen-fonts.cmd
+#   (script do nam ngoai repo vi can `lv_font_conv`; xem docstring trong do)
+#
+set(VI_FONT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/ui/src/fonts)
+if(EXISTS ${VI_FONT_DIR}/lv_font_montserrat_14.c)
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+        ${VI_FONT_DIR}/lv_font_montserrat_14.c
+        ${VI_FONT_DIR}/lv_font_montserrat_16.c
+        ${VI_FONT_DIR}/lv_font_montserrat_20.c
+    )
+else()
+    message(FATAL_ERROR
+        "Thieu font tieng Viet: ${VI_FONT_DIR}/lv_font_montserrat_14.c\n"
+        "Chay: D:\\Temp\\lvfontgen\\gen-fonts.cmd")
 endif()
 
 # Add include paths

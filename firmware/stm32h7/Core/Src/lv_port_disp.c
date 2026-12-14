@@ -74,6 +74,10 @@ DMA_BUFFER(uint8_t, s_draw_buf_2, DISP_BUF_BYTES);
 static lv_display_t *s_disp;
 static volatile bool s_dma_busy;
 
+/* Doi thu tu byte RGB565 — dinh nghia o cuoi file, khai bao truoc de
+ * `disp_flush()` dung duoc. Xem giai thich day du o phan dinh nghia. */
+static void swap_rgb565_bytes(uint8_t *buf, uint32_t bytes);
+
 /*
  * Bo dem chan doan — doc bang ST-Link (xem `docs/` hoac lenh trong bao cao).
  *
@@ -161,8 +165,16 @@ static void disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_ma
         }
     }
 
-    if (!dma_buffer_is_dma_safe(px_map, (uint32_t)((area->x2 - area->x1 + 1) *
-                                                 (area->y2 - area->y1 + 1) * 2))) {
+    /*
+     * Doi thu tu byte TRUOC moi duong gui: ST7796 (COLMOD 0x55) nhan byte
+     * cao truoc, LVGL luu little-endian. Dat o day (khong phai sau nhanh
+     * fallback) de ca duong DMA lan duong polling deu dung mau.
+     * Xem `swap_rgb565_bytes()` o dau file.
+     */
+    uint32_t len = (uint32_t)((area->x2 - area->x1 + 1) * (area->y2 - area->y1 + 1) * 2);
+    swap_rgb565_bytes(px_map, len);
+
+    if (!dma_buffer_is_dma_safe(px_map, len)) {
         /*
          * Buffer khong o RAM_D1 => DMA khong doc duoc. Day la loi cau hinh
          * nghiem trong; ve bang polling de man hinh van dung thay vi hong
@@ -178,8 +190,6 @@ static void disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_ma
     /* Mo cua so ghi, CS giu THAP khi ham nay tra ve. */
     tft_begin_write_area((int)s_area_x1, (int)s_area_y1, (int)(s_area_x2 - s_area_x1 + 1),
                          (int)(s_area_y2 - s_area_y1 + 1));
-
-    uint32_t len = (uint32_t)((area->x2 - area->x1 + 1) * (area->y2 - area->y1 + 1) * 2);
 
     /* Do dinh luong: bao nhieu byte thuc su gui cho panel. */
     g_disp_flush_count++;
@@ -202,6 +212,40 @@ static void disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_ma
 
 /** Tick cho LVGL lay tu HAL_GetTick() — khong can timer rieng. */
 static uint32_t disp_tick(void) { return HAL_GetTick(); }
+
+/*
+ * Doi thu tu 2 byte cua moi pixel RGB565, TAI CHO tren buffer.
+ *
+ * =====================================================================
+ *  VI SAO CAN — day la loi da nhin thay tren board, khong phai phong doan
+ * =====================================================================
+ *
+ * LVGL luu RGB565 dang little-endian: `lv_color_t` la 2 byte
+ * {lo, hi} trong bo nho CPU (Cortex-M7 little-endian).
+ *
+ * ST7796 o COLMOD=0x55 (16 bit/pixel) nhan byte CAO truoc: byte dau tien cua
+ * moi pixel la 5 bit do + 3 bit dau cua green.
+ *
+ * Vi vay phai gui {hi, lo}. Neu gui nguyen {lo, hi} thi moi pixel bi dao
+ * kenh. Do lai tren board (khong suy doan):
+ *
+ *   thiet ke #ef4444 (do "Co xe")   rgb565=0xEA28 -> swap 0x28EA -> rgb(40,28,80)    xanh navy
+ *   thiet ke #10b981 (vien xanh la) rgb565=0x15D0 -> swap 0xD015 -> rgb(208,0,168)   hong canh sen
+ *   thiet ke #ecfdf5 (nen o trong)  rgb565=0xEFFE -> swap 0xFEAF -> rgb(248,220,120) vang kem
+ *
+ * Ca ba deu khop chinh xac voi anh chup man hinh that: o "Co xe" hien xanh
+ * duong, vien o hien hong, nen o hien vang kem. Doi thu tu byte sua ca ba.
+ *
+ * Ham nay chay o muc CPU tren vung nho (khong dung DMA) — 15 360 byte mat
+ * khoang 60 us o 480 MHz, nho hon nhieu so voi 10 ms de day qua SPI.
+ */
+static void swap_rgb565_bytes(uint8_t *buf, uint32_t bytes) {
+    for (uint32_t i = 0; i + 1u < bytes; i += 2u) {
+        uint8_t lo = buf[i];
+        buf[i] = buf[i + 1u];
+        buf[i + 1u] = lo;
+    }
+}
 
 void lv_port_disp_init(void) {
     lv_init();

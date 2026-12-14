@@ -57,13 +57,21 @@
 #define LV_DRAW_BUF_ALIGN 4
 #define LV_USE_DRAW_SW 1
 #define LV_DRAW_SW_SUPPORT_RGB565 1
-#define LV_DRAW_SW_SUPPORT_RGB565_SWAPPED 1
 #define LV_DRAW_SW_SUPPORT_RGB888 1
 #define LV_DRAW_SW_SUPPORT_XRGB8888 1
 #define LV_DRAW_SW_SUPPORT_ARGB8888 1
 #define LV_DRAW_SW_SUPPORT_L8 1
 #define LV_DRAW_SW_SUPPORT_AL88 1
 #define LV_DRAW_SW_COMPLEX 1
+
+/*
+ * KHONG co LV_DRAW_SW_SUPPORT_RGB565_SWAPPED.
+ *
+ * LVGL 9.2.2 khong co `LV_COLOR_FORMAT_RGB565_SWAPPED` (chi co RGB565 = 0x12
+ * trong lv_color.h). Vi vay khong the khai bao dinh dang "da swap" o day; viec
+ * doi thu tu byte phai lam bang tay trong flush_cb — xem
+ * `Core/Src/lv_port_disp.c`, ham `swap_rgb565_bytes()`.
+ */
 
 /*==================== LOGGING ====================*/
 #define LV_USE_ASSERT_NULL 1
