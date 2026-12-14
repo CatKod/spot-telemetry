@@ -297,6 +297,20 @@ static void handle_h7_frame(const ndjson_frame_t *frame) {
 /* ---- Nhan frame tu CAM -------------------------------------------------- */
 
 static void handle_cam_frame(const ndjson_frame_t *frame) {
+    /*
+     * HEARTBEAT TU CAM: khong phai ket qua OCR, nhung no chung minh duong
+     * ESP-NOW thong. Truoc day `port_link_cam_online()` chi dua vao
+     * `s_last_frame_ms` — ma bien do chi duoc dat trong `recv_cb` khi frame
+     * parse duoc — con phan xu ly o day lai `return` som cho frame khong
+     * khop `s_pending_req`, nen CAM hien ra la offline vinh vien.
+     *
+     * Gio heartbeat la frame hop le: no da cap nhat `s_last_frame_ms` trong
+     * callback (nen `cam_online` dung), va o day chi can log.
+     */
+    if (frame->type == NDJSON_HEARTBEAT) {
+        return;
+    }
+
     if (s_pending_req[0] == '\0' || strcmp(frame->req_id, s_pending_req) != 0) {
         /* Frame cu / khong phai yeu cau dang cho: bo qua. */
         return;
@@ -384,6 +398,10 @@ void app_gateway_run(void) {
         if ((now_ms() - last_heartbeat) >= HEARTBEAT_MS) {
             last_heartbeat = now_ms();
             bool h7_online = s_ctx.h7_seen && (now_ms() - s_ctx.h7_last_ms) < H7_TIMEOUT_MS;
+            /* Dem byte H7 de phan biet "day khong thong" (0 byte) voi
+             * "co byte nhung frame sai" (> 0 byte ma van offline). */
+            ESP_LOGI(TAG, "h7_online=%d rx_bytes_h7=%u rx_bytes_p4=%u", (int)h7_online,
+                     port_uart_rx_bytes(UART_H7), port_uart_rx_bytes(UART_P4));
             (void)port_mqtt_publish_heartbeat(app_wifi_rssi(), h7_online,
                                               port_link_cam_online(), port_link_p4_online());
             /* Cung nhip voi heartbeat: `gate` la mot su kien hen gio, nen P4

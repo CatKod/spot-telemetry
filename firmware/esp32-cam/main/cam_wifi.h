@@ -9,8 +9,10 @@
  *   trung, va endpoint Wi-Fi OTA (`POST /ota`) co dia chi IP on dinh trong LAN.
  *
  * Khi STA that bai (khong co AP, sai mat khau) -> bat them SoftAP
- * `ESP32-CAM-EDGE` o che do APSTA: van vao duoc `http://192.168.4.1/ota` de
+ * `SpotTelemetry-CAM` o che do APSTA: van vao duoc `http://192.168.4.1/ota` de
  * nap firmware, va STA tiep tuc thu lai de ESP-NOW tu phuc hoi.
+ *
+ * Danh sach mang (2 slot) nam trong `firmware/shared/wifi_secrets.local.h`.
  */
 #ifndef CAM_WIFI_H
 #define CAM_WIFI_H
@@ -30,8 +32,8 @@ typedef enum {
 } cam_wifi_mode_t;
 
 /**
- * Khoi tao Wi-Fi va doi ket noi STA toi da `CONFIG_CAM_WIFI_TIMEOUT_S` giay.
- * Neu that bai, bat SoftAP du phong (APSTA).
+ * Khoi tao Wi-Fi: thu 2 mang uu tien (xem `firmware/shared/wifi_select.h`),
+ * ghi nho mang vua vao duoc vao NVS, roi ve SoftAP du phong neu ca hai hong.
  *
  * @param out_ip   Buffer nhan IP (STA IP neu vao duoc LAN, nguoc lai "192.168.4.1").
  * @param out_len  Kich thuoc buffer.

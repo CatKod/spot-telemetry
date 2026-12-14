@@ -171,7 +171,16 @@ void uart_link_tx_pump(void) {
      * Gui toi da 2 frame moi lan de khong giu vong lap chinh qua lau:
      * 1 frame ~ 120 byte o 115200 ~ 10 ms. Vong lap chinh chay 10 ms, nen
      * gui 1 frame/lan la du cho nhip hien tai.
+     *
+     * KET THUC BANG '\n': `ndjson_build_*` tra ve do dai chuoi JSON ma KHONG
+     * co ky tu xuong dong, trong khi dau doc ben kia (ESP32-S3 `rx_task`,
+     * `uart_link.c` cua H7) tach frame theo '\n'/'\\r'. Ban truoc gui thieu
+     * '\n' nen S3 nhan du byte (rx_bytes > 0) ma khong bao gio parse duoc
+     * frame nao — H7 vinh vien `online: false` du day thong va firmware dung.
+     * Do that: 49 byte toi trong 10 s, khong co frame nao.
      */
+    static const char s_newline = '\n';
+
     for (int i = 0; i < 2; i++) {
         if (s_tx_tail == s_tx_head) {
             return;
@@ -180,6 +189,9 @@ void uart_link_tx_pump(void) {
         s_tx_tail = (uint8_t)((s_tx_tail + 1u) % TX_QUEUE_DEPTH);
 
         (void)HAL_UART_Transmit(&huart1, (uint8_t *)item.data, (uint16_t)item.len, 50);
+        if (item.len == 0u || item.data[item.len - 1u] != '\n') {
+            (void)HAL_UART_Transmit(&huart1, (uint8_t *)&s_newline, 1u, 10);
+        }
     }
 }
 

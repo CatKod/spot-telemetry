@@ -7,6 +7,13 @@
  *
  * Dung `uart_driver_install` voi RX buffer + FreeRTOS queue cua IDF, thay vi
  * tu viet ring buffer: IDF da xu ly overrun va flush dung trong khi su dung.
+ *
+ * DEM BYTE RX: moi cong co bo dem `rx_bytes`, in ra trong log khi co byte dau
+ * tien. Khong co bo dem nay thi mot duong "im lang" (day long, chan sai,
+ * doi chieu TX/RX nguoc) trong y het nhu mot duong "khong co frame" — va rat
+ * kho phan biet loi day voi loi parser. Do that: S3 bao `h7_online:false`
+ * trong khi ca hai firmware deu dung; bo dem cho thay dung 0 byte, tuc la
+ * khong co tin hieu vat ly nao toi chan RX.
  */
 
 #include "port_uart.h"
@@ -28,6 +35,7 @@ typedef struct {
     port_uart_config_t cfg;
     QueueHandle_t frames;
     SemaphoreHandle_t tx_lock;
+    volatile unsigned rx_bytes;
 } port_state_t;
 
 static port_state_t s_ports[MAX_PORTS];
@@ -53,6 +61,11 @@ static void rx_task(void *arg) {
         if (n <= 0) {
             continue;
         }
+        /* In lan dau thay byte: chung minh duong vat ly CO tin hieu. */
+        if (st->rx_bytes == 0) {
+            ESP_LOGI(TAG, "%s: byte dau tien tren RX (duong vat ly thong)", st->cfg.name);
+        }
+        st->rx_bytes += (unsigned)n;
         for (int i = 0; i < n; i++) {
             char c = (char)buf[i];
             if (c == '\n' || c == '\r') {
@@ -148,6 +161,11 @@ bool port_uart_poll(uart_port_t port, ndjson_frame_t *out) {
         return false;
     }
     return xQueueReceive(st->frames, out, 0) == pdTRUE;
+}
+
+unsigned port_uart_rx_bytes(uart_port_t port) {
+    port_state_t *st = find_state(port);
+    return st == NULL ? 0u : st->rx_bytes;
 }
 
 bool port_uart_send(uart_port_t port, const char *line, size_t len) {

@@ -78,6 +78,13 @@ const SUITES = [
       'firmware/esp32-p4-chatbot-2/main/p4_ctx_link.c',
     ],
   },
+  {
+    // Chon Wi-Fi 2 mang uu tien: thuan C, dung chung cho esp32-cam va
+    // esp32-s3-gateway. Ca dung SSID "." (mot ky tu) nam o day.
+    name: 'wifi_select',
+    includes: ['firmware/shared'],
+    sources: ['firmware/test/test_wifi_select.c', 'firmware/shared/wifi_select.c'],
+  },
 ];
 
 let failed = false;

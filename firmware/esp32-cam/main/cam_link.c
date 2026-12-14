@@ -51,6 +51,7 @@ static bool s_espnow_ready;
 static uint8_t s_peer[6];
 static bool s_has_peer;
 static uint8_t s_channel = 1;
+static int64_t s_last_rx_ms;
 
 /* ---- UART -------------------------------------------------------------- */
 
@@ -140,21 +141,27 @@ static void espnow_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data,
     if (info == NULL || data == NULL || len <= 0 || len >= CAM_LINE_MAX) {
         return;
     }
+    s_last_rx_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
 
-    if (!s_has_peer) {
+    /*
+     * Hoc MAC cua S3 tu frame dau tien VA them peer de tra loi. Truoc day chi
+     * hoc khi `!s_has_peer`, nhung DAU TIEN phai gui broadcast moi co frame
+     * de hoc (xem `cam_link_send`) — neu khong ca hai dau cung cho nhau.
+     */
+    if (!s_has_peer || memcmp(info->src_addr, s_peer, 6) != 0) {
         memcpy(s_peer, info->src_addr, 6);
         s_has_peer = true;
         ESP_LOGI(TAG, "hoc duoc MAC S3: %02x:%02x:%02x:%02x:%02x:%02x", s_peer[0], s_peer[1],
                  s_peer[2], s_peer[3], s_peer[4], s_peer[5]);
-        esp_now_peer_info_t peer = {0};
-        memcpy(peer.peer_addr, s_peer, 6);
-        peer.channel = 0;
-        peer.encrypt = false;
-        if (esp_now_add_peer(&peer) != ESP_OK) {
-            ESP_LOGW(TAG, "khong them duoc peer ESP-NOW cho S3");
+        if (!esp_now_is_peer_exist(s_peer)) {
+            esp_now_peer_info_t peer = {0};
+            memcpy(peer.peer_addr, s_peer, 6);
+            peer.channel = 0;
+            peer.encrypt = false;
+            if (esp_now_add_peer(&peer) != ESP_OK) {
+                ESP_LOGW(TAG, "khong them duoc peer ESP-NOW cho S3");
+            }
         }
-    } else if (memcmp(info->src_addr, s_peer, 6) != 0) {
-        return; /* khong phai S3 cua minh */
     }
 
     char line[CAM_LINE_MAX];
@@ -197,6 +204,23 @@ static bool espnow_start(void) {
     }
     esp_now_register_recv_cb(espnow_recv_cb);
     esp_now_register_send_cb(espnow_send_cb);
+
+    /*
+     * Dang ky peer BROADCAST truoc khi hoc duoc MAC cua S3.
+     *
+     * IDF tu choi `esp_now_send()` toi mot dia chi chua nam trong danh sach
+     * peer (tra ESP_ERR_ESPNOW_NOT_FOUND), ke ca dia chi broadcast. Do la ly
+     * do truoc day `cam_link_send` phai doi `s_has_peer` moi gui duoc — va vi
+     * S3 cung doi hoc MAC truoc, ca hai ben cung cho nhau khong gui gi.
+     */
+    static const uint8_t k_broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    esp_now_peer_info_t bcast = {0};
+    memcpy(bcast.peer_addr, k_broadcast, 6);
+    bcast.channel = 0; /* kenh hien tai */
+    bcast.encrypt = false;
+    if (esp_now_add_peer(&bcast) != ESP_OK) {
+        ESP_LOGW(TAG, "khong dang ky duoc peer broadcast");
+    }
 
     /* Ha cong suat phat de bot nhieu cho camera & giam nguy co brownout. */
     (void)esp_wifi_set_max_tx_power(CONFIG_ESP_PHY_MAX_WIFI_TX_POWER * 4);
@@ -248,9 +272,22 @@ bool cam_link_send(const char *line, size_t len) {
         return false;
     }
 
+    /*
+     * BAT TAY ESP-NOW: khi chua biet MAC cua S3 thi gui BROADCAST.
+     *
+     * Truoc day ham nay `return false` khi `!s_has_peer`, va S3 cung chi gui
+     * cho peer da hoc — nen ca hai ben cung doi ben kia gui truoc: khong bao
+     * gio co frame dau tien. Gui broadcast la cach duy nhat mot ben chua biet
+     * MAC ben kia van tao duoc lien lac. Ben nhan hoc MAC tu `src_addr` (xem
+     * `espnow_recv_cb`) roi chuyen sang unicast.
+     */
     bool sent = false;
-    if (s_espnow_ready && s_has_peer) {
-        if (esp_now_send(s_peer, (const uint8_t *)line, len) == ESP_OK) {
+    if (s_espnow_ready) {
+        static const uint8_t k_broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+        const uint8_t *dst = s_has_peer ? s_peer : k_broadcast;
+        if (esp_now_send(dst, (const uint8_t *)line, len) != ESP_OK) {
+            ESP_LOGW(TAG, "esp_now_send that bai (%s)", s_has_peer ? "unicast" : "broadcast");
+        } else {
             sent = true;
         }
     }

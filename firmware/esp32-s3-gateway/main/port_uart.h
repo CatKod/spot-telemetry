@@ -40,6 +40,14 @@ bool port_uart_start(const port_uart_config_t *cfg);
 bool port_uart_poll(uart_port_t port, ndjson_frame_t *out);
 
 /**
+ * So byte da nhan tren cong do tu luc khoi tao.
+ *
+ * Dung de phan biet "day khong thong" voi "frame khong parse duoc": > 0 nghia
+ * la co tin hieu vat ly, = 0 nghia la chua co byte nao toi chan RX.
+ */
+unsigned port_uart_rx_bytes(uart_port_t port);
+
+/**
  * Gui 1 dong NDJSON. Ham tu them '\n' neu chua co.
  * Dung lock noi bo nen goi duoc tu nhieu task.
  */

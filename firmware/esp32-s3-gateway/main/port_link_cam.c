@@ -56,16 +56,27 @@ static void recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, int le
         return;
     }
 
-    /* Hoc MAC cua CAM tu frame dau tien. */
-    if (!s_learned) {
+    /*
+     * Hoc MAC cua CAM tu frame dau tien, va hoc lai neu MAC doi (CAM bi thay
+     * hoac reset NVS). Truoc day chi hoc mot lan va sau do loc cung — nhung
+     * DAU TIEN phai gui duoc frame moi co cai de hoc (xem
+     * `port_link_cam_request_capture`).
+     */
+    if (!s_has_peer || memcmp(info->src_addr, s_peer_mac, 6) != 0) {
         memcpy(s_peer_mac, info->src_addr, 6);
         s_has_peer = true;
         s_learned = true;
         ESP_LOGI(TAG, "hoc duoc MAC CAM: %02x:%02x:%02x:%02x:%02x:%02x", s_peer_mac[0],
                  s_peer_mac[1], s_peer_mac[2], s_peer_mac[3], s_peer_mac[4], s_peer_mac[5]);
-    } else {
-        if (memcmp(info->src_addr, s_peer_mac, 6) != 0) {
-            return; /* khong phai CAM cua minh */
+        /* Quen peer cu (neu co) truoc khi ghi MAC moi. */
+        esp_now_peer_info_t peer = {0};
+        memcpy(peer.peer_addr, s_peer_mac, 6);
+        peer.channel = 0;
+        peer.encrypt = false;
+        if (!esp_now_is_peer_exist(s_peer_mac)) {
+            if (esp_now_add_peer(&peer) != ESP_OK) {
+                ESP_LOGW(TAG, "khong them duoc peer ESP-NOW cho CAM");
+            }
         }
     }
 
@@ -95,16 +106,11 @@ bool port_link_cam_init(void) {
     }
 
     /*
-     * UART1 du phong: khoi tao luon de cam day la chay ngay, khong can build
-     * lai firmware. Neu khong co day thi chi ton 2 chan va driver IDF.
+     * Duong day UART toi CAM DA BI BO: UART1 gio thuoc link H7 (xem
+     * gateway_pins.h), UART2 thuoc link P4, UART0 giu console. ESP-NOW la
+     * duong chinh toi CAM va da chay that — khong con chan UART nao cho no.
      */
-    const port_uart_config_t cam_uart = {
-        .port = UART_CAM,
-        .tx_pin = PIN_CAM_TX,
-        .rx_pin = PIN_CAM_RX,
-        .name = "cam",
-    };
-    (void)port_uart_start(&cam_uart);
+    ESP_LOGI(TAG, "chi dung ESP-NOW toi CAM (UART day da nhuong cho H7/P4/console)");
 
     if (esp_now_init() != ESP_OK) {
         ESP_LOGE(TAG, "esp_now_init that bai (Wi-Fi chua san sang?)");
@@ -121,8 +127,25 @@ bool port_link_cam_init(void) {
     esp_now_register_recv_cb(recv_cb);
 
     /*
-     * Khong them peer ngay: chi them sau khi hoc duoc MAC. Neu them peer voi
-     * broadcast truoc, ESP-NOW se gui duoc nhung nhan se bi loc.
+     * Dang ky peer broadcast: IDF tu choi `esp_now_send()` toi dia chi chua
+     * nam trong danh sach peer, ke ca broadcast. Can no de gui frame BAT TAY
+     * truoc khi hoc duoc MAC cua CAM — neu khong thi ca hai ben cung cho nhau
+     * va khong bao gio co frame dau tien.
+     */
+    static const uint8_t k_broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    if (!esp_now_is_peer_exist(k_broadcast)) {
+        esp_now_peer_info_t bcast = {0};
+        memcpy(bcast.peer_addr, k_broadcast, 6);
+        bcast.channel = 0;
+        bcast.encrypt = false;
+        if (esp_now_add_peer(&bcast) != ESP_OK) {
+            ESP_LOGW(TAG, "khong dang ky duoc peer broadcast");
+        }
+    }
+
+    /*
+     * Khong them peer CAM ngay: chi them sau khi hoc duoc MAC. Neu them peer
+     * voi broadcast truoc, ESP-NOW se gui duoc nhung nhan se bi loc.
      */
     return true;
 }
@@ -135,24 +158,6 @@ void port_link_cam_rebind_channel(uint8_t channel) {
     ESP_LOGI(TAG, "ESP-NOW chuyen sang kenh %u", channel);
 }
 
-static bool ensure_peer(void) {
-    if (!s_has_peer) {
-        return false;
-    }
-    if (esp_now_is_peer_exist(s_peer_mac)) {
-        return true;
-    }
-    esp_now_peer_info_t peer = {0};
-    memcpy(peer.peer_addr, s_peer_mac, 6);
-    peer.channel = 0; /* 0 = kenh hien tai */
-    peer.encrypt = false;
-    if (esp_now_add_peer(&peer) != ESP_OK) {
-        ESP_LOGE(TAG, "khong them duoc peer ESP-NOW");
-        return false;
-    }
-    return true;
-}
-
 bool port_link_cam_request_capture(const char *req_id, bool flash) {
     if (req_id == NULL) {
         return false;
@@ -163,16 +168,16 @@ bool port_link_cam_request_capture(const char *req_id, bool flash) {
         return false;
     }
 
-    /* Thu ESP-NOW truoc (khong can day). */
-    if (ensure_peer()) {
-        if (esp_now_send(s_peer_mac, (const uint8_t *)line, n) == ESP_OK) {
-            return true;
-        }
-        ESP_LOGW(TAG, "esp_now_send loi, thu UART1");
+    /* Thu ESP-NOW truoc (khong can day). Truoc khi biet MAC CAM thi broadcast. */
+    static const uint8_t k_broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    const uint8_t *dst = s_has_peer ? s_peer_mac : k_broadcast;
+    if (esp_now_send(dst, (const uint8_t *)line, n) == ESP_OK) {
+        return true;
     }
+    ESP_LOGW(TAG, "esp_now_send loi (%s)", s_has_peer ? "unicast" : "broadcast");
 
-    /* Du phong: UART1 neu co day. */
-    return port_uart_send(UART_CAM, line, n);
+    /* Duong day UART da bi bo (xem dau file) — chi con ESP-NOW. */
+    return false;
 }
 
 bool port_link_cam_poll(ndjson_frame_t *out) {
@@ -182,8 +187,8 @@ bool port_link_cam_poll(ndjson_frame_t *out) {
     if (s_rx_queue != NULL && xQueueReceive(s_rx_queue, out, 0) == pdTRUE) {
         return true;
     }
-    /* UART1 du phong — chi co frame khi co day cam. */
-    return port_uart_poll(UART_CAM, out);
+    /* Duong day UART da bi bo (xem dau file) — chi con ESP-NOW. */
+    return false;
 }
 
 bool port_link_cam_has_peer(void) { return s_has_peer; }

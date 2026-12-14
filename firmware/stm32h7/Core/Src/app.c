@@ -32,6 +32,17 @@
 #define TICK_RFID_MS      500u
 #define TICK_REDRAW_MS    1000u
 #define TICK_HEARTBEAT_MS 10000u
+/*
+ * Gui lai `slots` dinh ky du KHONG doi trang thai.
+ *
+ * Truoc day H7 chi gui khi `!parking_equal(prev, state)`, tuc la mot lan luc
+ * trang thai doi. He qua that: S3 nap lai (hoac reset do watchdog) trong khi
+ * H7 van chay thi S3 khong bao gio nhan duoc `slots` — no giu `free_count`
+ * khoi tao mai mai, va ca `slots/state` tren MQTT lan `ctx` cho P4 deu sai
+ * cho toi khi co ai do cham vao 1 cam bien. Gui lai moi 5 s bien duong day
+ * thanh nguon su that tu phuc hoi.
+ */
+#define TICK_SLOTS_REFRESH_MS 5000u
 
 /* ---- Trang thai --------------------------------------------------------- */
 static parking_state_t s_state;
@@ -44,6 +55,7 @@ static uint32_t s_last_slot_ms;
 static uint32_t s_last_rfid_ms;
 static uint32_t s_last_redraw_ms;
 static uint32_t s_last_hb_ms;
+static uint32_t s_last_slots_tx_ms;
 static uint32_t s_boot_ms;
 
 static char s_rfid_uid[24];
@@ -189,6 +201,8 @@ static void handle_frame(const ndjson_frame_t *frame) {
 /* ---- Khoi tao ----------------------------------------------------------- */
 
 void app_init(void) {
+    s_last_hb_ms = 0;
+    s_last_slots_tx_ms = 0;
     s_boot_ms = HAL_GetTick();
 
     parking_init(&s_state);
@@ -241,7 +255,14 @@ void app_run(void) {
             slot_io_read(&s_state);
             if (!parking_equal(&prev, &s_state)) {
                 send_slots();
+                s_last_slots_tx_ms = now;
             }
+        }
+
+        /* --- 5 s: gui lai slots du khong doi (de S3 tu phuc hoi sau reset) --- */
+        if ((now - s_last_slots_tx_ms) >= TICK_SLOTS_REFRESH_MS) {
+            s_last_slots_tx_ms = now;
+            send_slots();
         }
 
         /* --- 500 ms: RFID --- */

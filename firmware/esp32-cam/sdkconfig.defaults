@@ -55,8 +55,13 @@ CONFIG_FREERTOS_HZ=1000
 # Muc do probe boot (0 = firmware day du). Xem Kconfig.projbuild: board khong
 # co UART ra may tinh nen phai bisect bang cach nap OTA tung muc va xem muc nao
 # song. Tra ve 0 sau khi tim ra tang gay loi.
-CONFIG_CAM_BOOT_PROBE=3
+#
+# GIA TRI NAY PHAI LA 0 de chay that. `3` la tan du cua phien bisect lo
+# interrupt-watchdog: no bo ca camera lan link S3, firmware van boot duoc
+# nhung khong OCR va khong bao gio bao online.
+CONFIG_CAM_BOOT_PROBE=0
 
-# Wi-Fi cua phong lab. Doi bang menuconfig neu mang khac.
-CONFIG_CAM_WIFI_SSID="Tang2"
-CONFIG_CAM_WIFI_PASS="oanhvinh"
+# Wi-Fi KHONG nam o day nua: SSID/password that o
+# `firmware/shared/wifi_secrets.local.h` (bi .gitignore loai). Xem
+# `wifi_secrets.example.h` de biet dinh dang. Repo nay la PUBLIC nen commit
+# mat khau mang la ro ri that.

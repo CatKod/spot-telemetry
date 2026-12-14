@@ -67,12 +67,12 @@ void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOD, LCD_RST_Pin|LED_Pin, GPIO_PIN_SET);
 
-  /*Configure GPIO pins : RFID_CS_Pin */
+  /*Configure GPIO pin : RFID_CS_Pin */
   GPIO_InitStruct.Pin = RFID_CS_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  HAL_GPIO_Init(RFID_CS_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : RFID_RST_Pin */
   GPIO_InitStruct.Pin = RFID_RST_Pin;
@@ -118,7 +118,15 @@ void MX_GPIO_Init(void)
   /*Configure GPIO pins : IR_SLOT_5_Pin IR_SLOT_10_Pin IR_SLOT_4_Pin */
   GPIO_InitStruct.Pin = IR_SLOT_5_Pin|IR_SLOT_10_Pin|IR_SLOT_4_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  /*
+   * PULL-UP, khong phai NOPULL: module do line xuat kieu open-collector
+   * (qua LM393), nen khi KHONG co vat can no chi "nha" chan ra, khong keo
+   * len. De NOPULL thi chan tha noi va mask nhay loan — do that truoc khi
+   * sua: 1111100000 -> 1111111111 -> 1111101110 trong 1 giay, du khong ai
+   * cham vao cam bien. Co tro keo len, muc CAO = trong, muc THAP = co vat
+   * can, dung voi `SLOT_IO_ACTIVE_LOW 1`.
+   */
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
   /*Configure GPIO pins : IR_SLOT_9_Pin IR_SLOT_3_Pin IR_SLOT_8_Pin IR_SLOT_2_Pin
@@ -126,7 +134,7 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pin = IR_SLOT_9_Pin|IR_SLOT_3_Pin|IR_SLOT_8_Pin|IR_SLOT_2_Pin
                           |IR_SLOT_7_Pin|IR_SLOT_1_Pin|IR_SLOT_6_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
 
 }

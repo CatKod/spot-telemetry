@@ -99,6 +99,28 @@ static void apply_tool_res(const p4_link_msg_t *msg) {
     xSemaphoreGive(s_res_lock);
 }
 
+/*
+ * Gui mot dong NDJSON sang S3 (khong giu khoa lau).
+ *
+ * P4 chi GUI khi co `tool_req`, nen S3 khong bao gio thay P4 online. Task nay
+ * phat `heartbeat` moi 5 s de `port_link_p4_online()` ben S3 dung.
+ */
+static void beat_task(void *arg) {
+    (void)arg;
+    char line[96];
+    for (;;) {
+        const int64_t now = now_us();
+        int n = snprintf(line, sizeof(line),
+                         "{\"type\":\"heartbeat\",\"uptime_sec\":%lld,\"node\":\"esp32-p4\"}",
+                         (long long)(now / 1000000));
+        if (n > 0 && (size_t)n < sizeof(line)) {
+            (void)uart_write_bytes(P4_LINK_UART_NUM, line, (size_t)n);
+            (void)uart_write_bytes(P4_LINK_UART_NUM, "\n", 1);
+        }
+        vTaskDelay(pdMS_TO_TICKS(5000));
+    }
+}
+
 static void rx_task(void *arg) {
     static char  s_buf[RX_LINE_MAX * 2];
     uint8_t      chunk[128];
@@ -210,6 +232,16 @@ bool port_link_s3_init(void) {
         ESP_LOGE(TAG, "khong tao duoc task nhan");
         s_started = false;
         return false;
+    }
+    /*
+     * Task heartbeat: P4 truoc day chi GUI khi co `tool_req` (tuc la khi nguoi
+     * dung hoi), nen S3 luon thay `esp32-p4:{online:false}` du P4 dang chay va
+     * dang nhan `ctx` binh thuong. Mot dong `heartbeat` moi 5 s chung minh
+     * chieu P4 -> S3 thong va giu `port_link_p4_online()` dung.
+     */
+    if (xTaskCreate(beat_task, "link_s3_beat", RX_TASK_STACK, NULL, RX_TASK_PRIO, NULL) !=
+        pdPASS) {
+        ESP_LOGW(TAG, "khong tao duoc task heartbeat (S3 se thay P4 offline)");
     }
 
     ESP_LOGI(TAG, "UART%d TX=%d RX=%d @ %d bps", P4_LINK_UART_NUM, P4_LINK_TX_GPIO,

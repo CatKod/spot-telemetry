@@ -41,9 +41,9 @@ void app_main(void) {
 
     bool online = app_wifi_connect();
     if (online) {
-        ESP_LOGI(TAG, "Wi-Fi dang ket noi...");
+        ESP_LOGI(TAG, "Wi-Fi xong, tiep tuc link + MQTT");
     } else {
-        ESP_LOGW(TAG, "khong co cau hinh Wi-Fi, chay offline");
+        ESP_LOGW(TAG, "khong co mang nao dung duoc, chay offline");
     }
 
     /* Duong toi H7 la bat buoc: khong co no thi khong dieu khien duoc cong. */

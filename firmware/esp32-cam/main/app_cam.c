@@ -26,6 +26,7 @@
 #include "cam_link.h"
 #include "cam_port_ocr.h"
 #include "cam_web.h"
+#include "cam_wifi.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -90,7 +91,33 @@ void app_cam_run(void) {
              cam_port_ocr_available() ? "co" : "khong co");
 
     char line[APP_LINE_MAX];
+    int64_t last_beat_ms = 0;
+
     for (;;) {
+        /*
+         * HEARTBEAT CHU DONG — khong phai "cho S3 hoi roi moi tra loi".
+         *
+         * Truoc day CAM chi gui frame khi S3 yeu cau `capture`, nen S3 khong
+         * bao gio thay CAM online (heartbeat `esp32-cam:{online:false}` du
+         * board dang chay hoan hao), va cung khong bao gio hoc duoc MAC cua
+         * CAM de mo duong gui. Mot frame `heartbeat` moi 5 s giai quyet ca
+         * hai: no chung minh duong ESP-NOW/UART thong, va no la frame dau
+         * tien de ben kia hoc duoc peer.
+         */
+        {
+            const int64_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            if ((now - last_beat_ms) >= 5000) {
+                last_beat_ms = now;
+                char beat[96];
+                int n = snprintf(beat, sizeof(beat),
+                                 "{\"type\":\"heartbeat\",\"uptime\":%ld,\"rssi\":%d}",
+                                 (long)(now / 1000), (int)cam_wifi_rssi());
+                if (n > 0 && (size_t)n < sizeof(beat)) {
+                    (void)cam_link_send(beat, (size_t)n);
+                }
+            }
+        }
+
         if (!cam_link_poll_line(line, sizeof(line))) {
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;

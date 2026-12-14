@@ -29,10 +29,24 @@
 #include "mqtt_client.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
 
 #include "gateway_pins.h"
+#include "spot_secrets.h"
+#include "wifi_mgr.h"
 
 #define TAG "port_mqtt"
+
+/*
+ * SoftAP du phong cua gateway. Mang STA nam trong `wifi_secrets.local.h`
+ * (bi .gitignore loai) — xem `wifi_secrets.example.h`.
+ */
+#ifndef CONFIG_GW_AP_SSID
+#define CONFIG_GW_AP_SSID "SpotTelemetry-S3"
+#endif
+#ifndef CONFIG_GW_AP_PASS
+#define CONFIG_GW_AP_PASS "spots3182"
+#endif
 
 #define CFG_NS "spot"
 /*
@@ -72,96 +86,103 @@ static bool read_str(nvs_handle_t h, const char *key, char *out, size_t out_len)
     return out[0] != '\0';
 }
 
+/**
+ * Doc cau hinh MQTT: NVS namespace `spot` truoc, roi den header
+ * `spot_secrets.local.h` (xem `spot_secrets.h`).
+ *
+ * VI SAO CAN CA HAI: NVS la duong cho phep doi cau hinh ma khong phai build
+ * lai (board da provision tu truoc van chay dung). Header la duong de mot board
+ * MOI chay duoc ngay sau khi nap firmware, khong can buoc "provision NVS"
+ * rieng — tren board khong co duong USB ra may tinh thi buoc do de bi quen.
+ */
 static bool load_config(void) {
     if (s_cfg_loaded) {
         return true;
     }
+
+    bool nvs_ok = false;
     nvs_handle_t h;
-    if (nvs_open(CFG_NS, NVS_READONLY, &h) != ESP_OK) {
-        ESP_LOGW(TAG, "chua co namespace '%s' trong NVS", CFG_NS);
-        return false;
+    if (nvs_open(CFG_NS, NVS_READONLY, &h) == ESP_OK) {
+        (void)read_str(h, "wifi_ssid", s_cfg.wifi_ssid, sizeof(s_cfg.wifi_ssid));
+        (void)read_str(h, "wifi_pass", s_cfg.wifi_pass, sizeof(s_cfg.wifi_pass));
+        nvs_ok = read_str(h, "mqtt_uri", s_cfg.mqtt_uri, sizeof(s_cfg.mqtt_uri));
+        (void)read_str(h, "mqtt_user", s_cfg.mqtt_user, sizeof(s_cfg.mqtt_user));
+        (void)read_str(h, "mqtt_pass", s_cfg.mqtt_pass, sizeof(s_cfg.mqtt_pass));
+        if (!read_str(h, "topic_prefix", s_cfg.topic_prefix, sizeof(s_cfg.topic_prefix))) {
+            s_cfg.topic_prefix[0] = '\0';
+        }
+        nvs_close(h);
+    } else {
+        ESP_LOGI(TAG, "chua co namespace '%s' trong NVS", CFG_NS);
     }
 
-    bool ok = true;
-    ok &= read_str(h, "wifi_ssid", s_cfg.wifi_ssid, sizeof(s_cfg.wifi_ssid));
-    (void)read_str(h, "wifi_pass", s_cfg.wifi_pass, sizeof(s_cfg.wifi_pass));
-    ok &= read_str(h, "mqtt_uri", s_cfg.mqtt_uri, sizeof(s_cfg.mqtt_uri));
-    (void)read_str(h, "mqtt_user", s_cfg.mqtt_user, sizeof(s_cfg.mqtt_user));
-    (void)read_str(h, "mqtt_pass", s_cfg.mqtt_pass, sizeof(s_cfg.mqtt_pass));
-    if (!read_str(h, "topic_prefix", s_cfg.topic_prefix, sizeof(s_cfg.topic_prefix))) {
-        /* Mac dinh khop voi `MQTT_TOPIC_PREFIX` cua services/mqtt-bridge. */
-        (void)snprintf(s_cfg.topic_prefix, sizeof(s_cfg.topic_prefix), "spot");
+    if (nvs_ok) {
+        ESP_LOGI(TAG, "cau hinh MQTT tu NVS namespace '%s'", CFG_NS);
+        s_cfg_loaded = true;
+        return true;
     }
-    nvs_close(h);
 
-    s_cfg_loaded = ok;
-    if (!ok) {
-        ESP_LOGW(TAG, "thieu wifi_ssid hoac mqtt_uri -> chay offline");
-    }
-    return ok;
+#if SPOT_MQTT_ENABLED
+    /* NVS trong (board moi / sau erase-flash) -> header compile-time. */
+    (void)snprintf(s_cfg.mqtt_uri, sizeof(s_cfg.mqtt_uri), "%s", SPOT_MQTT_URI);
+    (void)snprintf(s_cfg.mqtt_user, sizeof(s_cfg.mqtt_user), "%s", SPOT_MQTT_USER);
+    (void)snprintf(s_cfg.mqtt_pass, sizeof(s_cfg.mqtt_pass), "%s", SPOT_MQTT_PASS);
+    (void)snprintf(s_cfg.topic_prefix, sizeof(s_cfg.topic_prefix), "%s",
+                   SPOT_MQTT_TOPIC_PREFIX);
+    ESP_LOGI(TAG, "cau hinh MQTT tu %s (prefix '%s')", SPOT_SECRETS_SOURCE,
+             s_cfg.topic_prefix);
+    s_cfg_loaded = true;
+    return true;
+#else
+    ESP_LOGW(TAG, "NVS trong va SPOT_MQTT_ENABLED=0 -> chay offline");
+    return false;
+#endif
 }
 
 /* ---- Wi-Fi -------------------------------------------------------------- */
 
-static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
-    (void)arg;
-    (void)data;
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
-    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        s_wifi_up = false;
-        ESP_LOGW(TAG, "mat Wi-Fi, thu lai sau 2 s");
-        vTaskDelay(pdMS_TO_TICKS(2000));
-        esp_wifi_connect();
-    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        s_wifi_up = true;
-        ESP_LOGI(TAG, "Wi-Fi co IP");
-    }
-}
-
+/*
+ * Wi-Fi KHONG con hand-rolled o day: ca hai firmware dung chung
+ * `firmware/shared/wifi_mgr.c` (thu 2 mang uu tien, ghi NVS `last_idx`, roi ve
+ * SoftAP du phong). Ban cu cua file nay giu SSID/password trong NVS namespace
+ * `spot` va chi biet MOT mang — doi mot slot la phai nap lai NVS bang tay, va
+ * khong co duong lui khi router chet.
+ *
+ * `app_wifi_connect()` chi con la cai vo mong cho `wifi_mgr_start()` de
+ * `main.c` khong phai doi.
+ */
 bool app_wifi_connect(void) {
     if (!load_config()) {
-        return false;
+        /*
+         * Van thu Wi-Fi: danh sach mang den tu `wifi_secrets.local.h` chu
+         * khong tu NVS, nen thieu MQTT config khong co nghia la thieu Wi-Fi.
+         */
+        ESP_LOGW(TAG, "thieu cau hinh MQTT trong NVS — van thu Wi-Fi tu header");
     }
 
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_sta();
-
-    wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&init_cfg));
-
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
-                                                        &wifi_event_handler, NULL, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
-                                                        &wifi_event_handler, NULL, NULL));
-
-    wifi_config_t wifi_cfg = {0};
-    (void)memcpy(wifi_cfg.sta.ssid, s_cfg.wifi_ssid,
-                 strnlen(s_cfg.wifi_ssid, sizeof(wifi_cfg.sta.ssid) - 1));
-    (void)memcpy(wifi_cfg.sta.password, s_cfg.wifi_pass,
-                 strnlen(s_cfg.wifi_pass, sizeof(wifi_cfg.sta.password) - 1));
-    /* WPA2 + WPA3 transition; router cu van dung duoc. */
-    wifi_cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    return true;
+    wifi_mgr_result_t res;
+    wifi_mgr_start(CONFIG_GW_AP_SSID, CONFIG_GW_AP_PASS, &res);
+    s_wifi_up = res.sta;
+    if (res.sta) {
+        ESP_LOGI(TAG, "Wi-Fi OK: '%s' (slot %d) IP=%s%s", res.ssid, res.slot, res.ip,
+                 res.nvs_written ? " [da ghi NVS last_idx]" : "");
+    } else if (res.ok) {
+        ESP_LOGW(TAG, "chi co SoftAP '%s' IP=%s — MQTT se thu lai khi STA vao duoc",
+                 CONFIG_GW_AP_SSID, res.ip);
+    } else {
+        ESP_LOGE(TAG, "khong co mang nao dung duoc");
+    }
+    /*
+     * Tra true khi radio DA CHAY (STA hoac APSTA), khong phai khi co IP trong
+     * LAN: ESP-NOW va MQTT client van phai duoc khoi tao o che do APSTA de tu
+     * phuc hoi ngay khi router tro lai, thay vi phai reboot board.
+     */
+    return res.ok;
 }
 
 bool app_wifi_connected(void) { return s_wifi_up; }
 
-int app_wifi_rssi(void) {
-    if (!s_wifi_up) {
-        return 0;
-    }
-    wifi_ap_record_t ap;
-    if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
-        return 0;
-    }
-    return ap.rssi;
-}
+int app_wifi_rssi(void) { return wifi_mgr_rssi(); }
 
 /* ---- MQTT --------------------------------------------------------------- */
 
