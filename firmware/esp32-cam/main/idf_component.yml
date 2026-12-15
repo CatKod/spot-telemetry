@@ -13,3 +13,5 @@ dependencies:
     version: "^2.1.0"
   espressif/esp-tflite-micro:
     version: "^1.4.0"
+  espressif/mdns:
+    version: "^1.8.0"

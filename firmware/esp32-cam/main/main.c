@@ -160,9 +160,9 @@ void app_main(void) {
     /* (6) HTTP: OTA + debug online. */
     if (wifi_ok) {
         if (cam_web_start_servers()) {
-            ESP_LOGI(TAG, "Web/OTA: http://%s/   health: http://%s/health   OTA: POST http://%s/ota",
-                     ip, ip, ip);
-            ESP_LOGI(TAG, "Stream: http://%s:81/stream   OCR: http://%s/ocr", ip, ip);
+            ESP_LOGI(TAG, "Web/OTA: http://spot-cam.local/ (IP: http://%s/)", ip);
+            ESP_LOGI(TAG, "Health: http://spot-cam.local/health   OTA: POST http://spot-cam.local/ota");
+            ESP_LOGI(TAG, "Stream: http://%s:81/stream   OCR: http://spot-cam.local/ocr", ip);
         } else {
             ESP_LOGE(TAG, "khong mo duoc HTTP server — van con link NDJSON toi S3");
         }

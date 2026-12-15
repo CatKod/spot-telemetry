@@ -50,6 +50,9 @@ uint8_t cam_wifi_channel(void);
 /** RSSI cua AP dang ket noi (0 neu khong o STA). */
 int8_t cam_wifi_rssi(void);
 
+/** Dia chi IP hien tai cua ESP32-CAM (STA IP hoac "192.168.4.1" khi o SoftAP). */
+const char *cam_wifi_ip(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -330,16 +330,17 @@ static esp_err_t health_handler(httpd_req_t *req) {    cam_health_t h;
     h.frames_failed = s_drop_count;
     h.chip_temp_valid = false;
 
-    char json[640];
+    char json[704];
     const int n = snprintf(
         json, sizeof(json),
-        "{\"uptime_sec\":%lu,\"rssi\":%d,\"free_heap\":%lu,\"min_free_heap\":%lu,"
+        "{\"ip\":\"%s\",\"mdns\":\"spot-cam.local\",\"uptime_sec\":%lu,\"rssi\":%d,"
+        "\"free_heap\":%lu,\"min_free_heap\":%lu,"
         "\"free_psram\":%lu,\"target_fps\":%d,\"fps_actual\":%.2f,"
         "\"frames_sent\":%lu,\"drop_count\":%lu,\"wifi_channel\":%u,\"wifi_mode\":\"%s\","
         "\"ocr_engine\":\"spotlpr_v3_int8\",\"ota_in_progress\":%s,\"ota_state\":\"%s\","
         "\"boot_stage\":%lu,\"prev_boot_stage\":%lu,"
         "\"verdict\":\"%s\",\"reset\":\"%s\",\"brownout_count\":%u,\"psram\":\"%s\"}",
-        (unsigned long)h.uptime_sec, (int)cam_wifi_rssi(), (unsigned long)h.free_heap,
+        cam_wifi_ip(), (unsigned long)h.uptime_sec, (int)cam_wifi_rssi(), (unsigned long)h.free_heap,
         (unsigned long)h.min_free_heap, (unsigned long)h.psram_free_bytes, s_target_fps,
         (double)s_fps_actual, (unsigned long)s_frames_sent, (unsigned long)s_drop_count,
         (unsigned)cam_wifi_channel(),

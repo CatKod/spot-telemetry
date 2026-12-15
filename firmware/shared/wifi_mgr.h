@@ -59,6 +59,9 @@ int8_t wifi_mgr_rssi(void);
 /** SSID dang ket noi (chuoi rong neu khong o STA). */
 const char *wifi_mgr_ssid(void);
 
+/** Dia chi IP hien tai (STA IP hoac "192.168.4.1" khi o SoftAP). */
+const char *wifi_mgr_ip(void);
+
 /** Slot vua vao duoc (0/1), -1 neu chua/khong vao duoc mang nao. */
 int wifi_mgr_slot(void);
 

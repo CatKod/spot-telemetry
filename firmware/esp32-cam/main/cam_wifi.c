@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "mdns.h"
 #include "sdkconfig.h"
 
 #include "wifi_mgr.h"
@@ -36,6 +37,30 @@ static const char *TAG = "cam_wifi";
 #endif
 
 static cam_wifi_mode_t s_mode = CAM_WIFI_MODE_NONE;
+
+/**
+ * Khoi tao mDNS (`spot-cam.local`) cho ca STA lan SoftAP.
+ * PHAI goi ngay sau khi mang len va TRUOC `cam_port_capture_init()`.
+ */
+static void start_mdns(void) {
+    esp_err_t err = mdns_init();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(TAG, "mdns_init loi: %s", esp_err_to_name(err));
+        return;
+    }
+    err = mdns_hostname_set("spot-cam");
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "mdns_hostname_set loi: %s", esp_err_to_name(err));
+        return;
+    }
+    (void)mdns_instance_name_set("Spot Telemetry ESP32-CAM");
+    err = mdns_service_add("SpotCam Web/OTA", "_http", "_tcp", 80, NULL, 0);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "mdns_service_add(_http) loi: %s", esp_err_to_name(err));
+        return;
+    }
+    ESP_LOGI(TAG, "mDNS san sang: http://spot-cam.local/");
+}
 
 bool cam_wifi_start(char *out_ip, size_t out_len) {
     if (out_ip != NULL && out_len > 0) {
@@ -72,6 +97,9 @@ bool cam_wifi_start(char *out_ip, size_t out_len) {
         ESP_LOGW(TAG, "chi co SoftAP '%s' IP=%s — OTA qua http://192.168.4.1/ota",
                  CONFIG_CAM_AP_SSID, res.ip);
     }
+
+    /* Khoi tao mDNS TRUOC khi camera DMA bat dau (main.c buoc 4). */
+    start_mdns();
     return true;
 }
 
@@ -80,3 +108,5 @@ cam_wifi_mode_t cam_wifi_mode(void) { return s_mode; }
 uint8_t cam_wifi_channel(void) { return wifi_mgr_channel(); }
 
 int8_t cam_wifi_rssi(void) { return wifi_mgr_rssi(); }
+
+const char *cam_wifi_ip(void) { return wifi_mgr_ip(); }

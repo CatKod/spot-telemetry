@@ -36,5 +36,6 @@ idf_component_register(
         app_update
         esp32-camera
         esp-tflite-micro
+        mdns
         shared
 )

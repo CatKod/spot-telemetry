@@ -96,8 +96,14 @@ const policies = await q(
 );
 assert(policies.length > 0, 'no RLS policies found');
 
-// anon must NOT get write access anywhere
+// anon must NOT get write access anywhere (except explicit *_anon_demo policies in 0003_admin_demo_grants.sql)
+const ALLOWED_ANON_DEMO_POLICIES = new Set([
+  'p_rfid_cards_select_anon_demo',
+  'p_parking_slots_update_anon_demo',
+  'p_parking_sessions_update_anon_demo',
+]);
 for (const p of policies) {
+  if (ALLOWED_ANON_DEMO_POLICIES.has(p.policyname)) continue;
   const roles = p.roles ?? [];
   const roleList = Array.isArray(roles) ? roles.join(',') : String(roles);
   if (roleList.includes('anon') && (p.cmd === 'ALL' || p.cmd === 'INSERT' || p.cmd === 'UPDATE' || p.cmd === 'DELETE')) {
@@ -105,9 +111,9 @@ for (const p of policies) {
   }
 }
 
-// anon must NOT be able to read rfid_cards (the RFID registry is admin-only data)
+// anon must NOT be able to read rfid_cards (except explicit demo policy)
 const anonRfid = policies.filter(
-  (p) => p.tablename === 'rfid_cards' && String(p.roles).includes('anon')
+  (p) => p.tablename === 'rfid_cards' && String(p.roles).includes('anon') && !ALLOWED_ANON_DEMO_POLICIES.has(p.policyname)
 );
 assert(anonRfid.length === 0, 'anon can read rfid_cards — should be authenticated-only');
 

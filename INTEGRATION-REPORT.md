@@ -52,7 +52,7 @@ Ràng buộc phần cứng đã giữ nguyên:
 
 | Thiết bị | File | Đường dẫn tuyệt đối | Cách nạp |
 |---|---|---|---|
-| **ESP32-CAM** | **`.bin` OTA** | `D:\GitHub\spot-telemetry\firmware\esp32-cam\build\esp32-cam.bin` | **CHỈ qua Wi-Fi:** `curl -X POST --data-binary "@firmware\esp32-cam\build\esp32-cam.bin" http://192.168.1.9/ota` (hoặc mở `http://192.168.1.9/` → chọn file → Upload). **KHÔNG chạy `idf.py flash` qua COM.** |
+| **ESP32-CAM** | **`.bin` OTA** | `D:\GitHub\spot-telemetry\firmware\esp32-cam\build\esp32-cam.bin` | **CHỈ qua Wi-Fi:** `curl.exe -X POST --data-binary "@firmware\esp32-cam\build\esp32-cam.bin" http://spot-cam.local/ota` (hoặc mở `http://spot-cam.local/` / IP từ router / SoftAP `http://192.168.4.1/` → chọn file → Upload). **KHÔNG chạy `idf.py flash` qua COM.** |
 | ESP32-CAM (dự phòng) | `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin` | `firmware\esp32-cam\build\` | Chỉ khi có mạch nạp UART rời |
 | ESP32-S3 Gateway | `.bin` | `D:\GitHub\spot-telemetry\firmware\esp32-s3-gateway\build\esp32-s3-gateway.bin` | `idf.py -p <COM> flash` |
 | ESP32-P4 Chatbot | `.bin` | `D:\GitHub\spot-telemetry\firmware\esp32-p4-chatbot-2\build\esp32_p4_chatbot_2.bin` | `idf.py -p <COM> flash` |
@@ -225,7 +225,7 @@ I (868833) link_s3: ctx free=5 occupied=5 gate=CLOSED
 2. Màn 2.8" MIPI của P4 hiện UI chatbot.
 3. Trên laptop, chạy 2 lệnh xác nhận:
    ```powershell
-   curl.exe http://192.168.1.9/health        # ESP32-CAM -> ota_state:"valid", verdict:"ok"
+   curl.exe http://spot-cam.local/health     # ESP32-CAM -> ip, mdns, ota_state:"valid", verdict:"ok"
    node --env-file=.env tools/mqtt-live-watch.mjs --seconds 20
    ```
    Kỳ vọng: thấy frame ở `spot-telemetry/slots/state` và `spot-telemetry/devices/heartbeat` (4 node online).
@@ -244,7 +244,7 @@ I (868833) link_s3: ctx free=5 occupied=5 gate=CLOSED
    - TFT hiện `WELCOME 30F-46564` nền **xanh**.
    - Servo mở thanh chắn, giữ ~5 s rồi tự đóng.
    - Web-admin nhận `gate/event` mới; app hiện phiên đỗ đang mở.
-   - Nếu trời tối/thiếu sáng: log trên `http://192.168.1.9/logs` ghi `Pass 1 conf=... < 0.75 -> Kich hoat Pass 2 (Bat Flash GPIO4)` — flash tự bật rồi tắt trong < 400 ms.
+   - Nếu trời tối/thiếu sáng: log trên `http://spot-cam.local/logs` ghi `Pass 1 conf=... < 0.75 -> Kich hoat Pass 2 (Bat Flash GPIO4)` — flash tự bật rồi tắt trong < 400 ms.
 
 ### Bước 4 — Chứng minh fallback khi OCR không đọc được (rất nên diễn)
 
@@ -280,8 +280,8 @@ cmake --build firmware\stm32h7\build\Debug
 
 # ---- Nạp CAM qua Wi-Fi (KHÔNG dùng idf.py flash) ----
 curl.exe -s -X POST --data-binary "@firmware\esp32-cam\build\esp32-cam.bin" `
-  -H "Content-Type: application/octet-stream" http://192.168.1.9/ota
-pnpm.cmd cam:check             # 19 assertion xác nhận board chạy đúng
+  -H "Content-Type: application/octet-stream" http://spot-cam.local/ota
+pnpm.cmd cam:check             # mac dinh spot-cam.local; dung --host <ip> neu can
 ```
 
 > **Cảnh báo build:** sửa `sdkconfig.defaults` **không** tự áp dụng lại khi `sdkconfig` đã tồn tại. Muốn đổi `CONFIG_CAM_BOOT_PROBE` phải sửa trực tiếp `firmware/esp32-cam/sdkconfig` hoặc xoá file đó rồi build lại. (Chính cái bẫy này đã làm 3 lần "probe" đầu tiên thực chất là cùng một firmware đầy đủ — mất ~40 phút.)
@@ -293,8 +293,8 @@ pnpm.cmd cam:check             # 19 assertion xác nhận board chạy đúng
 | # | Việc cần làm tay | Lý do |
 |---|---|---|
 | 1 | **Router phải phát đúng 2 SSID đã cấu hình** trong `firmware/shared/wifi_secrets.local.h` (mặc định: slot 0 = `Tang2` / `<WIFI_PASS>`, slot 1 = `.` / `<WIFI_PASS_2>`). Copy `wifi_secrets.example.h` → `wifi_secrets.local.h` rồi điền SSID/password thật (file `.local.h` bị `.gitignore` loại — **không** commit mật khẩu). | CAM và S3 phải cùng AP thì ESP-NOW mới cùng kênh; OTA cũng cần IP LAN. |
-| 2 | Đổi IP board trong lệnh: mặc định script dùng `192.168.1.9`. Board khác thì `node tools/cam-ota-check.mjs --host <ip>`. | IP do DHCP cấp. |
-| 3 | **Không bao giờ** chạy `idf.py flash` cho ESP32-CAM. | Board AI-Thinker không hỗ trợ auto-flash USB. Đường duy nhất là `POST /ota` (hoặc `http://192.168.1.9/` → Upload file). |
+| 2 | Truy cập ESP32-CAM không cần nhớ IP: mặc định dùng mDNS `http://spot-cam.local/` (`pnpm.cmd cam:check` mặc định trỏ vào `spot-cam.local`). Nếu mạng chặn mDNS hoặc dùng SoftAP dự phòng thì truyền `node tools/cam-ota-check.mjs --host <ip>` (hoặc `192.168.4.1`). | IP do DHCP cấp, thay đổi theo router; `GET /health` luôn trả trường `"ip"` động. |
+| 3 | **Không bao giờ** chạy `idf.py flash` cho ESP32-CAM. | Board AI-Thinker không hỗ trợ auto-flash USB. Đường duy nhất là `POST /ota` (hoặc `http://spot-cam.local/` / `http://192.168.4.1/` → Upload file). |
 | 4 | Cấp **5 V/3 A riêng** cho servo, nối chung GND với H7. | Servo ăn dòng khởi động lớn, lấy từ USB sẽ brownout cả mạch. |
 | 5 | ~~S3 chưa được nạp firmware trong phiên này (chỉ build)~~ **Đã nạp qua `COM3` trong phiên HIL** — xem mục 3.4. | Đã xử lý. |
 | 6 | Nếu `POST /ota` trả `OK` mà `/health` vẫn là bản cũ: board đã rollback (mất Wi-Fi). Đọc `boot_stage` trong `/health` để biết bản mới chết ở bước nào. | Cơ chế an toàn đã cài `CAM_BOOT_PROBE`; xem mục 3.2. |

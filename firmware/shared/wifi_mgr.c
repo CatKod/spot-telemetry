@@ -115,8 +115,9 @@ static void wifi_evh(void *arg, esp_event_base_t base, int32_t id, void *data) {
          * noi lai khi router tro lai.
          */
         s_sta_up = false;
-        if (s_mode == WIFI_MGR_MODE_APSTA) {
-            esp_wifi_connect();
+        if (s_mode == WIFI_MGR_MODE_APSTA || s_mode == WIFI_MGR_MODE_STA) {
+            /* Da qua buoc chon slot: tu ket noi lai neu router mat song tam thoi. */
+            (void)esp_wifi_connect();
         } else {
             xEventGroupSetBits(s_ev, WIFI_FAILED_BIT);
         }
@@ -353,6 +354,10 @@ const char *wifi_mgr_ssid(void) {
         return "";
     }
     return s_ssid;
+}
+
+const char *wifi_mgr_ip(void) {
+    return s_ip[0] != '\0' ? s_ip : "0.0.0.0";
 }
 
 int wifi_mgr_slot(void) { return s_slot; }

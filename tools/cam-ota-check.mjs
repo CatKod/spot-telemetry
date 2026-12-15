@@ -5,7 +5,7 @@
  * vao mot lan build sach.
  *
  * Kiem tra:
- *   1. GET /health            -> 200, co `ocr_engine`, `verdict`, `ota_state`
+ *   1. GET /health            -> 200, co `ip`, `mdns`, `ocr_engine`, `verdict`, `ota_state`
  *   2. GET /logs              -> 200, co log khoi tao (ban moi, khong phai stub)
  *   3. GET /ocr               -> 200, co `plate` + `arena_used_bytes` > 0
  *   4. GET /capture           -> 200, JPEG (FFD8...) -> camera that
@@ -13,8 +13,9 @@
  *   6. So `boot_stage` voi `prev_boot_stage` -> ban moi da tu xac nhan OTA
  *
  * Dung:
- *   node tools/cam-ota-check.mjs                     # mac dinh 192.168.1.9
- *   node tools/cam-ota-check.mjs --host 192.168.1.10 # board khac
+ *   node tools/cam-ota-check.mjs                     # mac dinh spot-cam.local (mDNS)
+ *   node tools/cam-ota-check.mjs --host 192.168.1.9  # chi dinh IP cu the
+ *   node tools/cam-ota-check.mjs --host 192.168.4.1  # che do SoftAP du phong
  *   node tools/cam-ota-check.mjs --skip-ocr          # chi kiem tra song
  */
 import process from 'node:process';
@@ -24,7 +25,7 @@ function argOf(flag, dflt) {
   const i = args.indexOf(flag);
   return i >= 0 && args[i + 1] ? args[i + 1] : dflt;
 }
-const HOST = argOf('--host', '192.168.1.9');
+const HOST = argOf('--host', 'spot-cam.local');
 const SKIP_OCR = args.includes('--skip-ocr');
 const BASE = `http://${HOST}`;
 
@@ -66,6 +67,8 @@ async function main() {
   }
   const h = JSON.parse(health.body);
   check(health.status === 200, 'GET /health tra 200', `${health.status}`);
+  check(typeof h.ip === 'string' && h.ip.length >= 7, 'co `ip` dong', h.ip);
+  check(h.mdns === 'spot-cam.local', 'co `mdns` spot-cam.local', h.mdns);
   check(h.ocr_engine === 'spotlpr_v3_int8', 'engine dung SpotLPR-V3 INT8', h.ocr_engine);
   check(typeof h.verdict === 'string', 'co `verdict` (khong phai firmware cu)', h.verdict);
   check(typeof h.ota_state === 'string', 'co `ota_state`', h.ota_state);
