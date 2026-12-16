@@ -172,6 +172,63 @@ static void test_decide_out(void) {
     CHECK(d.action == GW_ACTION_OPENED_ADMIN, "override -> OPENED_ADMIN");
 }
 
+static void test_plate_reaches_every_branch(void) {
+    printf("plate co mat o moi nhanh return:\n");
+    gw_decision_t d;
+
+    /*
+     * Truoc day khoi chuan hoa bien so nam SAU cac nhanh admin/master/vo-hieu,
+     * nen ba nhanh do khong mang bien so xuong TFT. Quet the Master de mo khan
+     * cap thi man hinh khong hien bien so du CAM da doc duoc.
+     */
+
+    /* Nhanh 1: admin override. */
+    gw_context_t ctx = base_ctx();
+    ctx.admin_override = true;
+    snprintf(ctx.ocr_plate, sizeof(ctx.ocr_plate), "51A12345");
+    gw_decide(GW_DIR_IN, &ctx, &d);
+    CHECK(strcmp(d.plate, "51A12345") == 0, "admin override van co plate");
+
+    /* Nhanh 2: the Master. */
+    ctx = base_ctx();
+    ctx.card_is_master = true;
+    snprintf(ctx.ocr_plate, sizeof(ctx.ocr_plate), "51A12345");
+    gw_decide(GW_DIR_IN, &ctx, &d);
+    CHECK(strcmp(d.plate, "51A12345") == 0, "the Master van co plate");
+
+    /* Nhanh 3: the bi vo hieu hoa. */
+    ctx = base_ctx();
+    ctx.card_is_active = false;
+    snprintf(ctx.ocr_plate, sizeof(ctx.ocr_plate), "51A12345");
+    gw_decide(GW_DIR_IN, &ctx, &d);
+    CHECK(strcmp(d.plate, "51A12345") == 0, "the vo hieu hoa van co plate");
+
+    /* Nhanh 4: the khong ton tai. */
+    ctx = base_ctx();
+    ctx.card_known = false;
+    snprintf(ctx.ocr_plate, sizeof(ctx.ocr_plate), "51A12345");
+    gw_decide(GW_DIR_IN, &ctx, &d);
+    CHECK(strcmp(d.plate, "51A12345") == 0, "the khong hop le van co plate");
+
+    /* Nhanh 5: bai day. */
+    ctx = base_ctx();
+    ctx.free_slots = 0;
+    snprintf(ctx.ocr_plate, sizeof(ctx.ocr_plate), "51A12345");
+    gw_decide(GW_DIR_IN, &ctx, &d);
+    CHECK(strcmp(d.plate, "51A12345") == 0, "bai day van co plate");
+
+    /* Khong co OCR -> plate rong (khong phai rac). */
+    ctx = base_ctx();
+    gw_decide(GW_DIR_IN, &ctx, &d);
+    CHECK(d.plate[0] == '\0', "khong co OCR -> plate rong");
+
+    /* Bien so co dau cach / gach ngang phai duoc chuan hoa truoc khi gui. */
+    ctx = base_ctx();
+    snprintf(ctx.ocr_plate, sizeof(ctx.ocr_plate), "51a-123.45");
+    gw_decide(GW_DIR_IN, &ctx, &d);
+    CHECK(strcmp(d.plate, "51A12345") == 0, "plate da chuan hoa");
+}
+
 static void test_build_cmd(void) {
     printf("gw_build_cmd:\n");
     char buf[256];
@@ -187,12 +244,19 @@ static void test_build_cmd(void) {
     CHECK(strstr(buf, "\"hold_ms\":5000") != NULL, "hold_ms = 5000");
     CHECK(strstr(buf, "\"cmd_id\":\"cmd_0001\"") != NULL, "cmd_id dung");
     CHECK(buf[n - 1] == '}', "ket thuc bang }");
+    /*
+     * Bien so phai di trong truong RIENG `plate`, khong nhoi vao `tft_msg`.
+     * Commit c964fd5 nhoi vao tft_msg va H7 ghi de ca dong goi y lan the RFID.
+     */
+    CHECK(strstr(buf, "\"plate\":\"51A12345\"") != NULL, "plate o truong rieng");
+    CHECK(strstr(buf, "\"tft_msg\":\"51A12345\"") == NULL, "plate KHONG nhoi vao tft_msg");
 
     /* Parse lai frame vua build. */
     ndjson_frame_t f;
     CHECK(ndjson_parse_line(buf, &f), "parse lai frame cmd");
     CHECK(f.type == NDJSON_CMD, "type = cmd");
     CHECK(strcmp(f.servo, "OPEN") == 0, "servo parse dung");
+    CHECK(strcmp(f.plate, "51A12345") == 0, "plate parse dung");
 
     /* Truong hop khong mo -> servo CLOSE. */
     ctx = base_ctx();
@@ -256,6 +320,7 @@ int main(void) {
     test_master_uid();
     test_decide_in();
     test_decide_out();
+    test_plate_reaches_every_branch();
     test_build_cmd();
     test_mqtt_payload();
 

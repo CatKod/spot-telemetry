@@ -70,6 +70,12 @@ typedef struct {
     /* capture / ocr */
     char req_id[40];
     bool flash;
+    /**
+     * Bien so OCR. Dung CHUNG cho hai frame:
+     *   - `ocr_result` (CAM -> S3): bien so CAM doc duoc.
+     *   - `cmd` (S3 -> H7): bien so can hien thi o dong tieu de the thong bao.
+     * Khac kieu du lieu nhung cung nghia "bien so", nen mot truong la du.
+     */
     char plate[20];
     float conf;
     bool has_conf;

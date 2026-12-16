@@ -284,6 +284,8 @@ bool ndjson_parse_line(const char *line, ndjson_frame_t *out) {
         }
         json_get_string(line, "tft_msg", out->tft_msg, sizeof(out->tft_msg));
         json_get_string(line, "tft_color", out->tft_color, sizeof(out->tft_color));
+        /* Tuy chon: khung cu khong co truong nay, van parse binh thuong. */
+        json_get_string(line, "plate", out->plate, sizeof(out->plate));
         out->has_hold_ms = json_get_long(line, "hold_ms", &out->hold_ms);
         json_get_string(line, "cmd_id", out->cmd_id, sizeof(out->cmd_id));
         return true;

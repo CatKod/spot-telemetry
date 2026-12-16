@@ -99,6 +99,20 @@ static void test_ndjson_parse(void) {
     CHECK(strcmp(f.tft_color, "GREEN") == 0, "cmd.tft_color = GREEN");
     CHECK(f.has_hold_ms && f.hold_ms == 5000, "cmd.hold_ms = 5000");
     CHECK(strcmp(f.cmd_id, "cmd_0001") == 0, "cmd.cmd_id dung");
+    /*
+     * `plate` la truong TUY CHON trong frame `cmd` (contract s3-to-h7). Khung
+     * cu khong co -> phai parse duoc va `plate` rong, khong duoc coi la loi.
+     */
+    CHECK(f.plate[0] == '\0', "cmd khong co plate -> rong, khong loi");
+
+    CHECK(ndjson_parse_line("{\"type\":\"cmd\",\"servo\":\"OPEN\",\"plate\":\"51A12345\","
+                            "\"tft_msg\":\"XIN CHAO\",\"tft_color\":\"GREEN\",\"hold_ms\":5000}",
+                            &f),
+          "parse cmd co plate");
+    CHECK(f.type == NDJSON_CMD, "type = cmd (co plate)");
+    CHECK(strcmp(f.plate, "51A12345") == 0, "cmd.plate dung");
+    /* Hai truong doc lap: plate KHONG duoc ghi de tft_msg. */
+    CHECK(strcmp(f.tft_msg, "XIN CHAO") == 0, "tft_msg khong bi plate ghi de");
 
     CHECK(ndjson_parse_line("{\"type\":\"capture\",\"req_id\":\"req_001\",\"flash\":false}", &f),
           "parse capture");

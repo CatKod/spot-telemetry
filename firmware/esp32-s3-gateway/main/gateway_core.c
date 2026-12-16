@@ -176,6 +176,23 @@ void gw_decide(gw_direction_t dir, const gw_context_t *ctx, gw_decision_t *out) 
         return;
     }
 
+    /*
+     * Chuan hoa bien so OCR TRUOC moi nhanh return.
+     *
+     * Truoc day khoi nay nam sau cac nhanh admin/master/vo-hieu, nen ba nhanh do
+     * khong bao gio mang bien so xuong TFT — quet the Master de mo khan cap thi
+     * man hinh khong hien bien so du CAM da doc duoc. Dat o day thi moi nhanh
+     * return deu da co `out->plate`.
+     *
+     * Chuoi rong la hop le: no nghia "lan nay khong co ket qua OCR", va H7 hien
+     * dong mac dinh thay vi bien so cu.
+     */
+    char ocr[GW_MAX_PLATE];
+    if (!gw_normalize_plate(ctx->ocr_plate, ocr, sizeof(ocr))) {
+        ocr[0] = '\0';
+    }
+    snprintf(out->plate, sizeof(out->plate), "%s", ocr);
+
     /* 1. Admin override -> luon mo. */
     if (ctx->admin_override) {
         decision_open(out, GW_ACTION_OPENED_ADMIN, "ADMIN OVERRIDE", "BLUE", 8000);
@@ -206,13 +223,6 @@ void gw_decide(gw_direction_t dir, const gw_context_t *ctx, gw_decision_t *out) 
         return;
     }
 
-    /* Chuan hoa bien so OCR. */
-    char ocr[GW_MAX_PLATE];
-    if (!gw_normalize_plate(ctx->ocr_plate, ocr, sizeof(ocr))) {
-        ocr[0] = '\0';
-    }
-    snprintf(out->plate, sizeof(out->plate), "%s", ocr);
-
     if (dir == GW_DIR_IN) {
         /* 5. Bai day -> khong mo cho xe vao. */
         if (ctx->free_slots <= 0) {
@@ -226,7 +236,7 @@ void gw_decide(gw_direction_t dir, const gw_context_t *ctx, gw_decision_t *out) 
 
         /* 6. Co OCR -> mo. Do tin cay thap -> van mo nhung can review. */
         if (ocr[0] != '\0') {
-            decision_open(out, GW_ACTION_OPENED_AUTO, ocr, "GREEN", 5000);
+            decision_open(out, GW_ACTION_OPENED_AUTO, "XIN CHAO - CHAO BAN", "GREEN", 5000);
             if (ctx->ocr_confidence < 0.6f) {
                 out->needs_review = true;
                 snprintf(out->tft_color, sizeof(out->tft_color), "YELLOW");
@@ -258,11 +268,11 @@ void gw_decide(gw_direction_t dir, const gw_context_t *ctx, gw_decision_t *out) 
 
     /* 10. So sanh bien so: khop -> mo; lech > 1 ky tu -> can admin. */
     if (gw_plate_fuzzy_match(ctx->session_plate, ocr, 1)) {
-        decision_open(out, GW_ACTION_OPENED_AUTO, ocr, "GREEN", 5000);
+        decision_open(out, GW_ACTION_OPENED_AUTO, "CAM ON - HEN GAP LAI", "GREEN", 5000);
         return;
     }
 
-    snprintf(out->tft_msg, sizeof(out->tft_msg), "LECH: %s", ocr);
+    snprintf(out->tft_msg, sizeof(out->tft_msg), "LECH BIEN SO - CAN ADMIN");
     snprintf(out->tft_color, sizeof(out->tft_color), "YELLOW");
     out->open = false;
     out->gate = GW_GATE_CLOSED;
@@ -290,6 +300,24 @@ size_t gw_build_cmd(const gw_decision_t *decision, char *out, size_t out_len, co
 
     if (decision->hold_ms > 0) {
         int m = snprintf(out + len, out_len - len, ",\"hold_ms\":%ld", decision->hold_ms);
+        if (m < 0 || (size_t)m >= out_len - len) {
+            return 0;
+        }
+        len += (size_t)m;
+    }
+    /*
+     * Bien so OCR — truong RIENG, khong nhoi vao `tft_msg`.
+     *
+     * `tft_msg` mang thong bao nghiep vu ("XIN CHAO - CHAO BAN"); bien so la du
+     * lieu doc duoc tu CAM. Nhoi chung (commit c964fd5) lam H7 ghi de dong goi
+     * y va dong the RFID, nen nguoi dung khong con thay quet the nao.
+     *
+     * Chi phat khi co bien so: khung khong co truong nay van hop le theo schema
+     * (khong nam trong `required`), va H7 phan biet duoc "lan nay khong co OCR"
+     * voi "OCR doc ra chuoi rong".
+     */
+    if (decision->plate[0] != '\0') {
+        int m = snprintf(out + len, out_len - len, ",\"plate\":\"%s\"", decision->plate);
         if (m < 0 || (size_t)m >= out_len - len) {
             return 0;
         }

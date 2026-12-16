@@ -28,6 +28,11 @@
           "maxLength": 64,
           "description": "Chuoi hien thi tren man 3.5 inch, toi da 64 ky tu."
         },
+        "plate": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Bien so OCR doc duoc tu ESP32-CAM, da chuan hoa. H7 hien thi o dong tieu de the thong bao. Rong/khong co nghia la lan nay khong co ket qua OCR (fallback RFID) — H7 giu nguyen dong tieu de mac dinh. Tach rieng khoi `tft_msg` de khong de mat dong goi y: `tft_msg` mang thong bao nghiep vu (vd 'XIN CHAO - CHAO BAN'), con `plate` mang du lieu bien so."
+        },
         "tft_color": {
           "type": "string",
           "enum": ["GREEN", "RED", "YELLOW", "BLUE", "WHITE"],

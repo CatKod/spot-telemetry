@@ -210,15 +210,56 @@ static void update_free_count_from(int free_count) {
     }
 }
 
+/*
+ * Ghi bien so OCR len DONG TIEU DE cua the thong bao tren TFT.
+ *
+ * Vi sao dong tieu de (`h7_msg_title`) chu khong phai `h7_msg_plate`:
+ * `h7_msg_plate` dang hien THE RFID (uid) — theo SPEC, the la khoa chinh mo
+ * cong, nen nguoi dung phai thay no. Bien so la du lieu xac thuc them vao.
+ * Giong ve giu xe: mot dong ghi the, mot dong ghi bien so.
+ *
+ * `plate` rong -> tra ve dong mac dinh "CỔNG RA/VÀO - SẴN SÀNG".
+ * `plate` khac rong -> "BIỂN SỐ: <plate>".
+ */
+#define TFT_PLATE_IDLE_VI "CỔNG RA/VÀO - SẴN SÀNG"
+/**
+ * Dong tieu de trong khoang CAM dang chup + chay OCR (~2-4 giay).
+ *
+ * Khac dong idle co y: noi cho nguoi dung biet firmware dang lam gi, thay vi de
+ * ho tuong he thong dung yen hoac tuong bien so con tren man la cua xe minh.
+ */
+#define TFT_PLATE_READING_VI "ĐANG ĐỌC BIỂN SỐ..."
+
+static void set_plate_line(const char *plate) {
+    if (objects.h7_msg_title == NULL) {
+        return;
+    }
+    if (plate == NULL || plate[0] == '\0') {
+        lv_label_set_text_static(objects.h7_msg_title, TFT_PLATE_IDLE_VI);
+    } else {
+        lv_label_set_text_fmt(objects.h7_msg_title, "BIỂN SỐ: %s", plate);
+    }
+}
+
 static void update_msg_strip(void) {
     if (objects.h7_msg_plate == NULL) {
         return;
     }
     if (s_rfid_ready && s_rfid_uid[0] != '\0') {
-        /* Khong hien ma the RFID nua — bao dang cho bien so OCR tu ESP32-CAM. */
-        lv_label_set_text_static(objects.h7_msg_plate, "Đang quét biển số...");
+        lv_label_set_text_fmt(objects.h7_msg_plate, "THẺ %s", s_rfid_uid);
         if (objects.h7_msg_hint != NULL) {
-            lv_label_set_text_static(objects.h7_msg_hint, "Đã nhận thẻ RFID - chờ Camera");
+            lv_label_set_text_static(objects.h7_msg_hint, "Đã quét thẻ RFID");
+        }
+        /*
+         * Vua quet the -> xoa bien so cua LUOT TRUOC ngay lap tuc.
+         *
+         * Neu de nguyen, trong 2-4 giay CAM chup + chay OCR, man hinh van hien
+         * bien so cua xe vua ra — nguoi dung tuong do la xe minh. Xoa ve dong
+         * "DANG DOC..." de thay he thong dang lam viec, va lenh `cmd` tu S3 se
+         * dien bien so that khi co.
+         */
+        if (objects.h7_msg_title != NULL) {
+            lv_label_set_text_static(objects.h7_msg_title, TFT_PLATE_READING_VI);
         }
     }
 }
@@ -325,30 +366,33 @@ static void handle_frame(const ndjson_frame_t *frame) {
             } else {
                 /* HOLD: giu nguyen trang thai. */
             }
-            if (frame->tft_msg[0] != '\0') {
-                /*
-                 * Hien thi truc tiep bien so xe OCR tu ESP32-CAM (S3 gui ve trong
-                 * `frame->tft_msg`) len dong chinh `h7_msg_plate`.
-                 */
-                if (objects.h7_msg_plate != NULL) {
-                    lv_label_set_text(objects.h7_msg_plate, frame->tft_msg);
+            /*
+             * Hien thi bien so OCR tu ESP32-CAM o DONG TIEU DE.
+             *
+             * Truong `plate` la du lieu rieng trong contract, KHONG phai
+             * `tft_msg`. Ban truoc (c964fd5) nhoi bien so vao `tft_msg` va ghi
+             * de ca dong goi y lan dong the — sai cho dat: `tft_msg` mang
+             * thong bao nghiep vu ("XIN CHAO - CHAO BAN", "LECH: ..."), bien so
+             * la du lieu doc duoc. Tach hai truong thi khong cai nao de cai nao.
+             *
+             * Goi KHONG DIEU KIEN, ke ca khi `plate` rong: moi lenh `cmd` la
+             * mot luot xu ly moi, nen dong tieu de phai phan anh LUOT NAY.
+             * Chi cap nhat khi `plate` khac rong se giu lai bien so cua luot
+             * truoc khi luot nay OCR loi — man hinh hien bien so cua xe khac.
+             */
+            set_plate_line(frame->plate);
+            if (frame->tft_msg[0] != '\0' && objects.h7_msg_hint != NULL) {
+                lv_label_set_text(objects.h7_msg_hint, frame->tft_msg);
+            }
+            /* Doi mau thanh doc ben trai theo ket qua (xanh = mo, vang = can xem). */
+            if (objects.h7_msg_strip != NULL) {
+                uint32_t strip_col = COL_FREE_BORDER;
+                if (strcmp(frame->tft_color, "RED") == 0) {
+                    strip_col = COL_BUSY_BORDER;
+                } else if (strcmp(frame->tft_color, "YELLOW") == 0) {
+                    strip_col = 0xF59E0Bu;
                 }
-                if (objects.h7_msg_hint != NULL) {
-                    if (strcmp(frame->servo, "OPEN") == 0) {
-                        lv_label_set_text_static(objects.h7_msg_hint, "Mời xe qua cổng");
-                    } else {
-                        lv_label_set_text_static(objects.h7_msg_hint, "Cổng đóng - vui lòng kiểm tra");
-                    }
-                }
-                if (objects.h7_msg_strip != NULL) {
-                    uint32_t strip_col = COL_FREE_BORDER;
-                    if (strcmp(frame->tft_color, "RED") == 0) {
-                        strip_col = COL_BUSY_BORDER;
-                    } else if (strcmp(frame->tft_color, "YELLOW") == 0) {
-                        strip_col = 0xF59E0Bu;
-                    }
-                    lv_obj_set_style_bg_color(objects.h7_msg_strip, lv_color_hex(strip_col), 0);
-                }
+                lv_obj_set_style_bg_color(objects.h7_msg_strip, lv_color_hex(strip_col), 0);
             }
             update_gate_badge();
             break;

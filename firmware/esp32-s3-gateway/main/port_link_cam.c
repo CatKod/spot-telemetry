@@ -15,136 +15,28 @@
 
 #include "port_link_cam.h"
 
-#include <stdlib.h>
 #include <string.h>
 
-#include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_now.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
-#include "freertos/task.h"
 #include "gateway_pins.h"
 #include "port_uart.h"
-#include "spot_secrets.h"
 #include "uart_ndjson.h"
-#include "wifi_mgr.h"
 
 #define TAG "link_cam"
-
-#ifndef SPOT_CAM_OCR_URL
-#define SPOT_CAM_OCR_URL "http://192.168.1.9/ocr"
-#endif
 
 #define CAM_FRAME_MAX 250
 #define CAM_TIMEOUT_MS 30000
 
 static QueueHandle_t s_rx_queue;
-static QueueHandle_t s_http_req_queue;
 static uint8_t s_peer_mac[6];
 static bool s_has_peer;
 static bool s_learned;
 static volatile int64_t s_last_frame_ms;
-
-/* ---- HTTP OCR fallback/bridge toi edge_ai/cam_stream_ota (/ocr) --------- */
-
-static bool extract_json_str(const char *json, const char *key, char *out, size_t out_len) {
-    char pat[32];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return false;
-    p = strchr(p + strlen(pat), ':');
-    if (!p) return false;
-    p = strchr(p, '"');
-    if (!p) return false;
-    p++;
-    const char *e = strchr(p, '"');
-    if (!e) return false;
-    size_t len = (size_t)(e - p);
-    if (len >= out_len) len = out_len - 1;
-    memcpy(out, p, len);
-    out[len] = '\0';
-    return true;
-}
-
-static float extract_json_float(const char *json, const char *key) {
-    char pat[32];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return 0.0f;
-    p = strchr(p + strlen(pat), ':');
-    if (!p) return 0.0f;
-    return strtof(p + 1, NULL);
-}
-
-static void cam_http_task(void *arg) {
-    (void)arg;
-    char req_id[40];
-    for (;;) {
-        if (xQueueReceive(s_http_req_queue, req_id, portMAX_DELAY) != pdTRUE) {
-            continue;
-        }
-        if (wifi_mgr_mode() != WIFI_MGR_MODE_STA) {
-            continue;
-        }
-
-        esp_http_client_config_t cfg = {
-            .url = SPOT_CAM_OCR_URL,
-            .method = HTTP_METHOD_GET,
-            .timeout_ms = 6000,
-        };
-        esp_http_client_handle_t cli = esp_http_client_init(&cfg);
-        if (cli == NULL) {
-            ESP_LOGW(TAG, "HTTP OCR: khong khoi tao duoc client");
-            continue;
-        }
-
-        char resp[512];
-        int total = 0;
-        esp_err_t err = esp_http_client_open(cli, 0);
-        if (err == ESP_OK) {
-            (void)esp_http_client_fetch_headers(cli);
-            int status = esp_http_client_get_status_code(cli);
-            if (status == 200) {
-                total = esp_http_client_read_response(cli, resp, sizeof(resp) - 1);
-                if (total < 0) total = 0;
-                resp[total] = '\0';
-            } else {
-                ESP_LOGW(TAG, "HTTP OCR status=%d", status);
-            }
-            esp_http_client_close(cli);
-        } else {
-            ESP_LOGW(TAG, "HTTP OCR ket noi %s that bai: %s", SPOT_CAM_OCR_URL, esp_err_to_name(err));
-        }
-        esp_http_client_cleanup(cli);
-
-        if (total > 0) {
-            ndjson_frame_t frame;
-            memset(&frame, 0, sizeof(frame));
-            snprintf(frame.req_id, sizeof(frame.req_id), "%s", req_id);
-            char plate[sizeof(frame.plate)] = "";
-            (void)extract_json_str(resp, "plate", plate, sizeof(plate));
-            float conf = extract_json_float(resp, "confidence");
-
-            s_last_frame_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
-            if (plate[0] != '\0') {
-                frame.type = NDJSON_OCR_RESULT;
-                snprintf(frame.plate, sizeof(frame.plate), "%s", plate);
-                frame.conf = conf;
-                ESP_LOGI(TAG, "HTTP OCR OK: plate=%s conf=%.2f (%s)", frame.plate, (double)frame.conf, req_id);
-            } else {
-                frame.type = NDJSON_OCR_ERROR;
-                snprintf(frame.error, sizeof(frame.error), "no_plate");
-                ESP_LOGW(TAG, "HTTP OCR: khong doc duoc bien so (%s)", req_id);
-            }
-            if (s_rx_queue != NULL) {
-                (void)xQueueSend(s_rx_queue, &frame, 0);
-            }
-        }
-    }
-}
 
 /* ---- ESP-NOW ------------------------------------------------------------ */
 
@@ -212,13 +104,6 @@ bool port_link_cam_init(void) {
             return false;
         }
     }
-    if (s_http_req_queue == NULL) {
-        s_http_req_queue = xQueueCreate(4, 40);
-        if (s_http_req_queue != NULL) {
-            xTaskCreate(cam_http_task, "cam_http", 4096, NULL, 4, NULL);
-            ESP_LOGI(TAG, "HTTP OCR bridge san sang -> %s", SPOT_CAM_OCR_URL);
-        }
-    }
 
     /*
      * Duong day UART toi CAM DA BI BO: UART1 gio thuoc link H7 (xem
@@ -283,22 +168,16 @@ bool port_link_cam_request_capture(const char *req_id, bool flash) {
         return false;
     }
 
-    /* Day yeu cau sang HTTP OCR task (edge_ai/cam_stream_ota tai 192.168.1.9/ocr) */
-    bool http_queued = false;
-    if (s_http_req_queue != NULL) {
-        char id_copy[40];
-        snprintf(id_copy, sizeof(id_copy), "%s", req_id);
-        http_queued = (xQueueSend(s_http_req_queue, id_copy, 0) == pdTRUE);
-    }
-
-    /* Dong thoi giu ESP-NOW cho tuong thich firmware/esp32-cam */
+    /* Thu ESP-NOW truoc (khong can day). Truoc khi biet MAC CAM thi broadcast. */
     static const uint8_t k_broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     const uint8_t *dst = s_has_peer ? s_peer_mac : k_broadcast;
     if (esp_now_send(dst, (const uint8_t *)line, n) == ESP_OK) {
         return true;
     }
     ESP_LOGW(TAG, "esp_now_send loi (%s)", s_has_peer ? "unicast" : "broadcast");
-    return http_queued;
+
+    /* Duong day UART da bi bo (xem dau file) — chi con ESP-NOW. */
+    return false;
 }
 
 bool port_link_cam_poll(ndjson_frame_t *out) {
